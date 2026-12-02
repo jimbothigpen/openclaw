@@ -161,13 +161,15 @@ export function registerSqliteSchemaMutationListener(
   database: DatabaseSync,
   listener: SchemaMutationListener,
 ): () => void {
+  if (isPostgresSqlConnection(database) || isVirtualEngineAnchor(database)) {
+    return () => {};
+  }
   const owner = owners.get(database);
   if (!owner) {
     throw new Error("SQLite schema observation requires a tracked connection");
   }
-  const listeners = (owner.mutationListeners ??= new Set());
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  (owner.mutationListeners ??= new Set()).add(listener);
+  return () => owner.mutationListeners?.delete(listener);
 }
 
 /** Fixed tracking shapes retain local facts; other TEMP DDL still expires its connection's facts. */
@@ -693,12 +695,7 @@ export function admitSqliteSchema(
 /** Match transferred proof against the schema owner's current admitted catalog. */
 export function adoptSqliteSchemaFacts(database: DatabaseSync, facts: SqliteSchemaFacts): boolean {
   const owner = owners.get(database);
-  if (
-    !owner ||
-    owner.authorizerActive ||
-    database.isTransaction ||
-    owner.unmanagedSnapshots.size > 0
-  ) {
+  if (!owner || owner.authorizerActive || database.isTransaction || owner.unmanagedSnapshots.size) {
     return false;
   }
   owner.admitted = true;

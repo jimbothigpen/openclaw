@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
+import { isVirtualEngineAnchor } from "../infra/database-engine/anchorless.js";
 import { hasErrnoCode } from "../infra/errno.js";
 import { sqlPublicationAnchor, type EngineConnection } from "../infra/sql-connection.js";
 import { getSqliteDatabaseAdmissionIdentityForPath } from "../infra/sqlite-database-admission.js";
 import {
+  isAnchorlessIdentityMode,
   normalizeDatabasePath,
   readDatabasePathIdentitySync,
   resolveDatabasePathKey,
@@ -92,6 +94,9 @@ export function isOpenClawAgentDatabasePathCurrent(
   if (!identity) {
     return false;
   }
+  if (isAnchorlessIdentityMode() && isVirtualEngineAnchor(sqlPublicationAnchor(database.db))) {
+    return true;
+  }
   const current = statSync(database.path, { bigint: true, throwIfNoEntry: false });
   return current !== undefined && identity.identity === `${current.dev}:${current.ino}`;
 }
@@ -103,6 +108,9 @@ export async function isOpenClawAgentDatabasePathCurrentAsync(
   const identity = currentConnectionIdentity(database);
   if (!identity) {
     return false;
+  }
+  if (isAnchorlessIdentityMode() && isVirtualEngineAnchor(sqlPublicationAnchor(database.db))) {
+    return true;
   }
   const current = await stat(database.path, { bigint: true }).catch((error: unknown) => {
     if (hasErrnoCode(error, "ENOENT") || hasErrnoCode(error, "ENOTDIR")) {
