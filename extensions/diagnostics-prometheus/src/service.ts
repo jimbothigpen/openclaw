@@ -537,10 +537,11 @@ function hasMetricsReadScope(): boolean {
   return METRICS_READ_IMPLYING_SCOPES.some((scope) => scopes.includes(scope));
 }
 
-function createMetricsHandler(store: PrometheusMetricStore): OpenClawPluginHttpRouteHandler {
+function createMetricsHandler(
+  store: PrometheusMetricStore,
+  getExtraMetrics?: () => string,
+): OpenClawPluginHttpRouteHandler {
   return (req: IncomingMessage, res: ServerResponse) => {
-    // Fail closed before any metric rendering, including for HEAD probes that would
-    // otherwise disclose the document size to an unauthorized caller.
     if (!hasMetricsReadScope()) {
       res.statusCode = 403;
       res.setHeader("Cache-Control", "no-store");
@@ -548,24 +549,23 @@ function createMetricsHandler(store: PrometheusMetricStore): OpenClawPluginHttpR
       res.end(`missing scope: ${METRICS_READ_SCOPE}`);
       return true;
     }
-
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.statusCode = 405;
       res.setHeader("Allow", "GET, HEAD");
       res.end("Method Not Allowed");
       return true;
     }
-
-    const body = store.render();
+    const rendered = store.render();
+    const extra = getExtraMetrics?.();
+    const body = extra ? Buffer.concat([rendered, Buffer.from(extra, "utf8")]) : rendered;
     res.statusCode = 200;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
     res.setHeader("Content-Length", String(body.length));
     res.flushHeaders();
     res.end(req.method === "HEAD" ? undefined : body, (error?: Error | null) => {
-      // Only the completed response owns this backing store; prefixes stay in the metric store.
-      if (!error) {
-        body.buffer.transfer(0);
+      if (!error && body === rendered) {
+        rendered.buffer.transfer(0);
       }
     });
     return true;
@@ -580,9 +580,9 @@ type PrometheusExporterHealthUpdate = {
 };
 type TrustedExporterDiagnosticsBridge = {
   emit: NonNullable<OpenClawPluginServiceContext["internalDiagnostics"]>["emit"];
+  getClusterPrometheusMetrics?: () => string;
   reportExporterHealth?: (update: PrometheusExporterHealthUpdate) => void;
 };
-
 export function createDiagnosticsPrometheusExporter() {
   let logger: OpenClawPluginServiceContext["logger"] | undefined;
   const store = createPrometheusMetricStore((family) => {
@@ -703,7 +703,10 @@ export function createDiagnosticsPrometheusExporter() {
   } satisfies OpenClawPluginService;
 
   return {
-    handler: createMetricsHandler(store),
+    handler: createMetricsHandler(
+      store,
+      () => internalDiagnostics?.getClusterPrometheusMetrics?.() ?? "",
+    ),
     service,
   };
 }

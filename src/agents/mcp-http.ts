@@ -4,9 +4,54 @@
  * MCP server setup uses this to validate SSE/streamable HTTP server records,
  * sanitize headers, and redact sensitive URLs in diagnostics.
  */
+import { readFileSync } from "node:fs";
 import { redactSensitiveUrlLikeString } from "@openclaw/net-policy/redact-sensitive-url";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { toMcpStringRecord } from "./mcp-config-shared.js";
+
+function readTrimmedSecretFileOptional(filePath: unknown): string | undefined {
+  if (typeof filePath !== "string" || filePath.trim().length === 0) {
+    return undefined;
+  }
+  try {
+    const raw = readFileSync(filePath.trim(), "utf8").replace(/[\r\n]+$/u, "");
+    return raw.length > 0 ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseHeadersFileOptional(filePath: unknown): Record<string, string> | undefined {
+  const raw = readTrimmedSecretFileOptional(filePath);
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (isRecord(parsed)) {
+      return toMcpStringRecord(parsed);
+    }
+  } catch {
+    // Fall back to line-delimited "Key: Value" or "Key=Value" format.
+  }
+  const headers: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/u)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+    const sep = trimmed.includes(":") ? trimmed.indexOf(":") : trimmed.indexOf("=");
+    if (sep <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, sep).trim();
+    const val = trimmed.slice(sep + 1).trim();
+    if (key) {
+      headers[key] = val;
+    }
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
 
 /** Supported HTTP-based MCP transport flavors. */
 export type HttpMcpTransportType = "sse" | "streamable-http";
@@ -52,14 +97,25 @@ export function resolveHttpMcpServerLaunchConfig(
   }
 
   let headers: Record<string, string> | undefined;
+  const fileHeaders = parseHeadersFileOptional(raw.headersFile);
+  if (fileHeaders) {
+    headers = { ...fileHeaders };
+  }
   if (raw.headers !== undefined && raw.headers !== null) {
     if (!isRecord(raw.headers)) {
       options?.onMalformedHeaders?.(raw.headers);
     } else {
-      headers = toMcpStringRecord(raw.headers, {
+      const parsedHeaders = toMcpStringRecord(raw.headers, {
         onDroppedEntry: options?.onDroppedHeader,
       });
+      if (parsedHeaders) {
+        headers = { ...headers, ...parsedHeaders };
+      }
     }
+  }
+  const bearerFromFile = readTrimmedSecretFileOptional(raw.bearerTokenFile);
+  if (bearerFromFile) {
+    headers = { ...headers, Authorization: `Bearer ${bearerFromFile}` };
   }
 
   return {

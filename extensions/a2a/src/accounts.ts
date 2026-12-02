@@ -1,7 +1,20 @@
+import { readFileSync } from "node:fs";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId } from "openclaw/plugin-sdk/account-id";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { hasUnresolvedConfigValue } from "openclaw/plugin-sdk/gateway-config-runtime";
 import type { A2aChannelConfig, ResolvedA2aChannelAccount } from "./types.js";
+
+function readPeerTokenFile(filePath: string | undefined): string | undefined {
+  if (!filePath?.trim()) {
+    return undefined;
+  }
+  try {
+    const raw = readFileSync(filePath.trim(), "utf8").replace(/[\r\n]+$/u, "");
+    return raw.length > 0 ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function listA2aChannelAccountIds(cfg: OpenClawConfig): string[] {
   return cfg.channels?.a2a ? [DEFAULT_ACCOUNT_ID] : [];
@@ -27,7 +40,12 @@ function withoutUnresolvedCredentials(cfg: OpenClawConfig, config: A2aChannelCon
   const available: NonNullable<A2aChannelConfig["peers"]> = {};
   for (const [peerName, peer] of Object.entries(peers)) {
     const base = ["channels", "a2a", "peers", peerName] as const;
-    if (hasUnresolvedConfigValue(cfg, [...base, "token"])) {
+    if (peer.token && hasUnresolvedConfigValue(cfg, [...base, "token"])) {
+      unresolvedPeers.push(peerName);
+      continue;
+    }
+    const resolvedToken = peer.tokenFile ? readPeerTokenFile(peer.tokenFile) : peer.token;
+    if (!resolvedToken) {
       unresolvedPeers.push(peerName);
       continue;
     }
@@ -36,10 +54,21 @@ function withoutUnresolvedCredentials(cfg: OpenClawConfig, config: A2aChannelCon
       // design, but one whose authored reference failed must not become anonymous.
       unresolvedOutboundPeers.push(peerName);
       const { outboundToken: _unresolved, ...rest } = peer;
-      available[peerName] = rest;
+      available[peerName] = { ...rest, token: resolvedToken };
       continue;
     }
-    available[peerName] = peer;
+    if (peer.outboundTokenFile) {
+      const resolvedOutbound = readPeerTokenFile(peer.outboundTokenFile);
+      if (!resolvedOutbound) {
+        unresolvedOutboundPeers.push(peerName);
+        const { outboundToken: _ignored, ...rest } = peer;
+        available[peerName] = { ...rest, token: resolvedToken };
+        continue;
+      }
+      available[peerName] = { ...peer, token: resolvedToken, outboundToken: resolvedOutbound };
+      continue;
+    }
+    available[peerName] = { ...peer, token: resolvedToken };
   }
   return { config: { ...config, peers: available }, unresolvedPeers, unresolvedOutboundPeers };
 }
