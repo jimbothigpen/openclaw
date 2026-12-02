@@ -79,6 +79,18 @@ export function createSqliteDatabaseDescriptorOwner(
     params: Preparation,
     privateStaging?: DatabaseFileIdentity,
   ): Promise<DatabasePathIdentity | undefined> {
+    if (
+      params.location.startsWith("anchorless://") ||
+      (isAnchorlessIdentityMode() && !fs.existsSync(params.location))
+    ) {
+      const record = state.registry.retainVirtualLocation(params.location);
+      seals.markLoaded(record);
+      return Promise.resolve({
+        key: record.physicalIdentity.key,
+        birthtime: record.physicalIdentity.birthtime,
+        canonicalPath: params.location,
+      });
+    }
     const target = privateStaging
       ? { filename: params.location, create: false }
       : resolveAdmissionTarget(params.location, params.create !== undefined);
@@ -280,6 +292,14 @@ export function createSqliteDatabaseDescriptorOwner(
     expectedIdentity?: DatabaseFileIdentity,
     observedLocation?: SqliteDatabaseAdmissionLocation,
   ): boolean {
+    if (
+      location.startsWith("anchorless://") ||
+      (isAnchorlessIdentityMode() && !fs.existsSync(location))
+    ) {
+      const record = state.registry.retainVirtualLocation(location);
+      seals.markLoaded(record);
+      return true;
+    }
     const bound = !observedLocation && state.registry.forLocation(location);
     const boundCustody = bound && state.registry.descriptors.get(bound.identity);
     if (

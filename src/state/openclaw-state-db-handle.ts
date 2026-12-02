@@ -30,6 +30,14 @@ export function readTrackedStateDatabaseIdentity(database: EngineConnection) {
   return identities.get(sqlPublicationAnchor(database));
 }
 
+/** Registers a synthetic physical identity for anchorless PostgreSQL virtual anchors. */
+export function registerTrackedStateDatabaseIdentity(
+  anchor: DatabaseSync,
+  identity: DatabasePathIdentity,
+): void {
+  identities.set(anchor, identity);
+}
+
 type StateDatabaseOpenOptions = {
   existingOnly?: boolean;
   expectedIdentity?: string;

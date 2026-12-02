@@ -26,6 +26,7 @@ import {
 import { stageSqliteTransactionState } from "../infra/sqlite-post-commit.js";
 import { captureSqliteSchemaFacts } from "../infra/sqlite-schema-admission.js";
 import { getAdmittedSqliteSchemaFacts } from "../infra/sqlite-schema-facts.js";
+import { readDatabasePathIdentitySync } from "../infra/sqlite-worker-identity.js";
 import { VERSION } from "../version.js";
 import {
   getStateRuntimeSchemaAdmission,
@@ -35,7 +36,10 @@ import {
 import { openClawStateDatabaseCache } from "./openclaw-state-db-cache.js";
 import { OPENCLAW_STATE_SCHEMA_VERSION } from "./openclaw-state-db-contract.js";
 import { stateEngineInput } from "./openclaw-state-db-engine-input.js";
-import { openTrackedStateDatabase } from "./openclaw-state-db-handle.js";
+import {
+  openTrackedStateDatabase,
+  registerTrackedStateDatabaseIdentity,
+} from "./openclaw-state-db-handle.js";
 import { withLegacyPublicationDraft } from "./openclaw-state-db-schema-v28-publication.js";
 import { withLegacyLocalWorkspaceManifests } from "./openclaw-state-db-schema-v31-workspace-manifests.js";
 import {
@@ -606,6 +610,7 @@ export function openExistingStatePostgresConnection(pathname: string, expectedId
   }
   if (input.anchorless) {
     const anchor = createVirtualEngineAnchor("state");
+    registerTrackedStateDatabaseIdentity(anchor, readDatabasePathIdentitySync(pathname));
     bindSqliteDatabaseAdmission(anchor, anchor.location() ?? undefined);
     return openExistingStatePostgresConnectionFromAnchor(anchor, pathname);
   }

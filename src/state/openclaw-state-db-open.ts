@@ -42,7 +42,10 @@ import {
   configureSqlitePreSchemaPragmas,
   type SqliteWalMaintenance,
 } from "../infra/sqlite-wal.js";
-import { readDatabaseIdentityBirthtime } from "../infra/sqlite-worker-identity.js";
+import {
+  readDatabaseIdentityBirthtime,
+  readDatabasePathIdentitySync,
+} from "../infra/sqlite-worker-identity.js";
 import {
   captureSqliteWorkerWalMaintenanceSuspension,
   getSqliteWorkerExistingDatabaseIdentity,
@@ -75,7 +78,10 @@ import {
   inspectStateSqlite,
   stateEngineSchema,
 } from "./openclaw-state-db-engine.js";
-import { openTrackedStateDatabase } from "./openclaw-state-db-handle.js";
+import {
+  openTrackedStateDatabase,
+  registerTrackedStateDatabaseIdentity,
+} from "./openclaw-state-db-handle.js";
 import {
   prepareStateDatabaseInitialization,
   type StateDatabaseInitialization,
@@ -187,6 +193,7 @@ function* openUnpublishedStateDatabaseSteps(
   const anchorlessEngine = stateEngineInput();
   if (anchorlessEngine?.anchorless) {
     const anchor = createVirtualEngineAnchor("state");
+    registerTrackedStateDatabaseIdentity(anchor, readDatabasePathIdentitySync(params.pathname));
     bindSqliteDatabaseAdmission(anchor, anchor.location() ?? undefined);
     let selected: EngineConnection = anchor;
     try {
