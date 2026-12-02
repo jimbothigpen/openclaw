@@ -50,6 +50,7 @@ import type {
   GatewayOwnerLeaseIdentity,
   GatewayOwnerSupervisor,
 } from "./gateway-owner-lease.types.js";
+import { isRedisActiveActiveClusterMode } from "./gateway-redis-custody.js";
 import { captureGatewayStateOwner, type StateDatabaseSchemaLease } from "./gateway-state-owner.js";
 import { executeSqliteQueryTakeFirstSync, getNodeSqliteKysely } from "./kysely-sync.js";
 import { resolveDiagnosticProcessEnv } from "./process-env.js";
@@ -120,6 +121,9 @@ export async function assertGatewayOwnerLeaseStopped(
   owner: StateDatabaseSchemaLease,
   schemaMaintenance = false,
 ): Promise<void> {
+  if (isRedisActiveActiveClusterMode(env) && isStatePostgres()) {
+    return;
+  }
   const pathname = resolveOpenClawStateSqlitePath(env);
   owner.assertDatabaseAccess(pathname);
   if (existingPathOrUndefined(pathname) === undefined) {
@@ -322,6 +326,15 @@ export function acquireGatewayOwnerLease(params: {
   owner?: string;
 }): GatewayOwnerLease {
   const env = params.env ?? process.env;
+  if (isRedisActiveActiveClusterMode(env) && isStatePostgres()) {
+    return {
+      owner: params.owner ?? randomUUID(),
+      ready: Promise.resolve(),
+      markListening: () => {},
+      publishExternalRestartReceipt: async () => {},
+      release: async () => {},
+    };
+  }
   const databasePath = resolveOpenClawStateSqlitePath(env);
   const custody = captureGatewayStateOwner(databasePath);
   const identity = { ...gatewayOwnerKey, owner: params.owner ?? randomUUID() };

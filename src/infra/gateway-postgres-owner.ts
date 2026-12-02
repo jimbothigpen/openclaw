@@ -6,6 +6,7 @@ import type { Client, QueryConfig } from "pg";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getDatabaseEngineInput } from "./database-engine/context.js";
 import type { DatabaseEngineInput } from "./database-engine/types.js";
+import { isRedisActiveActiveClusterMode } from "./gateway-redis-custody.js";
 import { GatewayStateOwnerContentionError } from "./gateway-state-owner-errors.js";
 
 export type GatewayPostgresOwner = {
@@ -173,7 +174,7 @@ export async function acquireConfiguredGatewayPostgresOwner(params: {
   timeoutMs?: number;
 }): Promise<GatewayPostgresOwner | undefined> {
   const input = getDatabaseEngineInput("state");
-  if (input?.ownership !== "installation") {
+  if (input?.ownership !== "installation" || isRedisActiveActiveClusterMode()) {
     return undefined;
   }
   try {
