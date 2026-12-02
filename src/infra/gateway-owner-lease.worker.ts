@@ -6,12 +6,20 @@ import {
   assertStateFileSnapshotAllowed,
   stateEngineSchema,
 } from "../state/openclaw-state-db-engine.js";
-import { openTrackedStateDatabase } from "../state/openclaw-state-db-handle.js";
+import {
+  openTrackedStateDatabase,
+  registerTrackedStateDatabaseIdentity,
+} from "../state/openclaw-state-db-handle.js";
 import { openOpenClawStateReadConnection } from "../state/openclaw-state-db-read-connection.js";
 import { tableExists } from "../state/openclaw-state-db-schema-helpers.js";
 import type { DB as StateDatabase } from "../state/openclaw-state-db.generated.js";
 import type { OpenClawStateReadRequest } from "../state/openclaw-state-read.types.js";
 import { databaseEngineAdapters } from "./database-engine/adapters.js";
+import {
+  createVirtualEngineAnchor,
+  resolveAnchorlessCatalogIdentity,
+  setVirtualAnchorIdentity,
+} from "./database-engine/anchorless.js";
 import { readEngineAnchor } from "./database-engine/open.js";
 import {
   decodeGatewayOwnerLease,
@@ -27,8 +35,10 @@ import {
   type EngineConnection,
   type PostgresSqlConnection,
 } from "./sql-connection.js";
+import { bindSqliteDatabaseAdmission } from "./sqlite-database-admission.js";
 import { runWithSqliteCleanup, throwSqliteLifecycleErrors } from "./sqlite-lifecycle-errors.js";
 import { quoteSqliteIdentifier } from "./sqlite-schema-sql.js";
+import { readDatabasePathIdentitySync } from "./sqlite-worker-identity.js";
 
 type LeaseReadSource = Pick<
   OpenClawStateReadRequest,
@@ -44,10 +54,20 @@ function inspectPostgresGatewayOwnerLease(
   if (source.location !== source.databasePath || source.snapshotRoot) {
     assertStateFileSnapshotAllowed();
   }
-  const anchor = openTrackedStateDatabase(source.databasePath, {
-    existingOnly: true,
-    expectedIdentity: source.expectedIdentity,
-  });
+  const anchor = input.anchorless
+    ? (() => {
+        const virtual = createVirtualEngineAnchor("state");
+        registerTrackedStateDatabaseIdentity(
+          virtual,
+          readDatabasePathIdentitySync(source.databasePath),
+        );
+        bindSqliteDatabaseAdmission(virtual, virtual.location() ?? undefined);
+        return virtual;
+      })()
+    : openTrackedStateDatabase(source.databasePath, {
+        existingOnly: true,
+        expectedIdentity: source.expectedIdentity,
+      });
   let db: PostgresSqlConnection | undefined;
   return runWithSqliteCleanup(
     {
@@ -62,18 +82,49 @@ function inspectPostgresGatewayOwnerLease(
     },
     "PostgreSQL Gateway owner lease inspection",
     () => {
-      const rows = readEngineAnchor(anchor, "identity", true);
-      const identity = rows?.[0];
-      if (
-        rows?.length !== 1 ||
-        identity?.engine !== "postgres" ||
-        typeof identity.store_id !== "string" ||
-        typeof identity.schema !== "string" ||
-        !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(identity.schema)
-      ) {
-        throw new Error("Invalid PostgreSQL anchor identity during Gateway owner lease inspection");
+      let storeId: string;
+      let namespace: string;
+      if (input.anchorless) {
+        try {
+          const resolved = resolveAnchorlessCatalogIdentity({
+            input,
+            storeKey: "state",
+            schemaId: stateEngineSchema.id,
+            existingOnly: true,
+            readOnly: true,
+          });
+          storeId = resolved.storeId;
+          namespace = resolved.namespace;
+          setVirtualAnchorIdentity(anchor, {
+            storeKey: "state",
+            storeId,
+            engine: "postgres",
+            schema: namespace,
+          });
+        } catch (error) {
+          if (error instanceof Error && error.message.startsWith("Missing anchorless PostgreSQL")) {
+            onAdmitted();
+            return undefined;
+          }
+          throw error;
+        }
+      } else {
+        const rows = readEngineAnchor(anchor, "identity", true);
+        const identity = rows?.[0];
+        if (
+          rows?.length !== 1 ||
+          identity?.engine !== "postgres" ||
+          typeof identity.store_id !== "string" ||
+          typeof identity.schema !== "string" ||
+          !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(identity.schema)
+        ) {
+          throw new Error(
+            "Invalid PostgreSQL anchor identity during Gateway owner lease inspection",
+          );
+        }
+        storeId = identity.store_id;
+        namespace = identity.schema;
       }
-      const { store_id: storeId, schema: namespace } = identity;
       const connection = databaseEngineAdapters.postgres.openConnection({
         anchor,
         input,

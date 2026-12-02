@@ -22,6 +22,7 @@ import {
   assertTransactionUsable,
   type SqliteTransactionOptions,
 } from "../infra/sqlite-transaction.js";
+import { isAnchorlessIdentityMode } from "../infra/sqlite-worker-identity.js";
 import { withStateDatabaseSchemaMaintenance } from "../infra/state-database-maintenance.js";
 import { runUpdateSqliteMigration } from "../infra/update-doctor-migration-context.js";
 import {
@@ -174,6 +175,9 @@ function prepareExistingOpenClawStateWriter(
   if (contract.recoverTaskDeliveryOrphans) {
     assertOpenClawStateSchemaRepairAllowed(pathname);
   }
+  if (isStatePostgres() && isAnchorlessIdentityMode()) {
+    return { env, pathname, original: undefined };
+  }
   const original = fs.lstatSync(pathname);
   if (!original.isFile()) {
     throw new Error("Existing-state write requires a regular database file.");
@@ -186,6 +190,9 @@ function createExistingOpenClawStateWriter(
   contract: OneShotWriteContract,
 ) {
   const assertSameFile = () => {
+    if (!original) {
+      return;
+    }
     const current = fs.lstatSync(pathname);
     if (!current.isFile() || current.dev !== original.dev || current.ino !== original.ino) {
       throw new Error("Existing-state database generation changed.");
