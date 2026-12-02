@@ -31,6 +31,7 @@ import {
 import { startSessionUpstreamMonitor } from "../sessions/session-upstream-monitor.js";
 import { runInDetachedAsyncContext } from "../shared/detached-async-context.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
+import { getOrStartGatewayClusterRuntime } from "./cluster/index.js";
 import { withAuthorizedQueuedConversationDelivery } from "./conversation-route-ownership.js";
 import {
   createScheduledGatewayRunner,
@@ -79,8 +80,21 @@ export function startGatewayCronWithLogging(params: {
   void runInDetachedAsyncContext(() =>
     runWithGatewayIndependentRootWorkAdmission(async () => {
       try {
-        await params.cronState.cron.start();
-        await reconciliation.complete();
+        const clusterRuntime = getOrStartGatewayClusterRuntime();
+        if (clusterRuntime) {
+          await clusterRuntime.cron.start({
+            onElected: async () => {
+              await params.cronState.cron.start();
+              await reconciliation.complete();
+            },
+            onDemoted: async () => {
+              await params.cronState.cron.stop();
+            },
+          });
+        } else {
+          await params.cronState.cron.start();
+          await reconciliation.complete();
+        }
       } catch (err) {
         params.logCron.error(`failed to start: ${String(err)}`);
         reportSessionAutomationSourceLoadFailed(err);

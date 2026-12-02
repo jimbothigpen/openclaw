@@ -6,6 +6,7 @@ import {
 import { recordPairedNodeHostStats } from "../infra/device-pairing-node.js";
 import type { VoiceWakeRoutingConfig } from "../infra/voicewake-routing.js";
 import { getOrCreateWeakOwnerMap } from "../shared/weak-owner-map.js";
+import { getOrStartGatewayClusterRuntime } from "./cluster/index.js";
 import { GATEWAY_EVENT_NODE_RUNNER_INVENTORY_CHANGED } from "./events.js";
 import { isLiveTextAppend } from "./live-text-continuity.js";
 import {
@@ -405,6 +406,8 @@ export function createGatewayNodeSessionRuntime(params: {
         },
       }),
   );
+  const clusterRuntime = getOrStartGatewayClusterRuntime();
+  clusterRuntime?.attachNodeRelay((invokeParams) => nodeRegistry.invoke(invokeParams));
   setNodeRunnerStateChangedListener(nodeRegistry, (nodeId, change) => {
     // Lifecycle listeners advance the session-list cache fence before clients
     // can react to either broadcast and issue an immediate refresh.

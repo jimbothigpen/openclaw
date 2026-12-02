@@ -6,6 +6,7 @@ import type { GatewayScheduler } from "../infra/gateway-scheduler.js";
 import { sessionChanges } from "../sessions/session-row-changes.js";
 // This state is transport-fed but can be constructed without HTTP or WebSocket servers.
 import { createChannelNotificationDestination } from "./channel-notification-destination.js";
+import { getOrStartGatewayClusterRuntime, wrapBroadcasterWithClusterBus } from "./cluster/index.js";
 import { createWebPushNotificationDestination } from "./event-web-push.js";
 import { createMentionInbox } from "./mention-inbox.js";
 import { createNotificationDelivery } from "./notification-delivery.js";
@@ -242,6 +243,14 @@ export function createGatewayConnectionState(params: {
   const removeChatRun = chatRunRegistry.remove;
   const toolEventRecipients = chatRunState.toolEventRecipients;
 
+  const clusterRuntime = getOrStartGatewayClusterRuntime();
+  const activeBroadcaster = clusterRuntime
+    ? wrapBroadcasterWithClusterBus(gatewayBroadcaster, {
+        redis: clusterRuntime.redis,
+        replicaId: clusterRuntime.replicaId,
+      }).broadcaster
+    : gatewayBroadcaster;
+
   return {
     getSessionRowProjection: () => sessionRowProjection,
     attachSessionRowProjection(this: void, projection: SessionRowProjection) {
@@ -276,7 +285,7 @@ export function createGatewayConnectionState(params: {
     connectionWork: new GatewayConnectionWork(),
     mentionInbox,
     isConnectionActive,
-    ...gatewayBroadcaster,
+    ...activeBroadcaster,
     agentRunSeq,
     dedupe,
     chatRunState,

@@ -26,6 +26,10 @@ import { openClawStateDatabaseCache } from "../state/openclaw-state-db-cache.js"
 import { resolveDatabasePath } from "../state/openclaw-state-db.paths.js";
 import { createGatewayAuthRateLimiter } from "./auth-rate-limit.js";
 import { resolveGatewayAuth } from "./auth.js";
+import {
+  getOrStartGatewayClusterRuntime,
+  wrapChannelManagerWithClusterLeases,
+} from "./cluster/index.js";
 import { createDesktopSessionRegistry } from "./desktop/session-registry.js";
 import { publishHooksTokenEnvKey } from "./hooks.js";
 import { STARTUP_UNAVAILABLE_GATEWAY_METHODS } from "./methods/core-method-policy.js";
@@ -463,7 +467,7 @@ export async function prepareGatewayKernelState(params: {
     "gateway.channel-manager-import",
     () => import("./server-channels.js"),
   );
-  const channelManager = createChannelManager({
+  const rawChannelManager = createChannelManager({
     scheduler,
     getRuntimeConfig,
     resolveGatewayContext: resolvePluginGatewayContext,
@@ -480,6 +484,10 @@ export async function prepareGatewayKernelState(params: {
       : {}),
     isClosing: () => lifecycle.closePreludeStarted,
   });
+  const clusterRuntime = getOrStartGatewayClusterRuntime();
+  const channelManager = clusterRuntime
+    ? wrapChannelManagerWithClusterLeases(rawChannelManager, clusterRuntime.channels)
+    : rawChannelManager;
   channelManager.setAutostartSuppression(opts.channelAutostartSuppression ?? null);
   const sidecarStartup = opts.sidecarStartup ?? "start";
   const isGatewayStartupPending = () =>

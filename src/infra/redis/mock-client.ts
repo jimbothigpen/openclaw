@@ -208,6 +208,15 @@ export class InMemoryRedisMock implements RedisClientLike {
       }
       return 0;
     }
+    // Substring CAS delete (e.g. node presence ownership)
+    if (script.includes("string.find(cur, ARGV[1]") && script.includes('redis.call("DEL"')) {
+      const current = this.readValid(keys[0]!);
+      if (current?.value.includes(String(argv[0]))) {
+        this.kv.delete(keys[0]!);
+        return 1;
+      }
+      return 0;
+    }
     // Lease release
     if (script.includes('redis.call("DEL"') && script.includes('redis.call("GET"')) {
       const current = this.readValid(keys[0]!);
