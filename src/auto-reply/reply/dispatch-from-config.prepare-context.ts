@@ -23,7 +23,7 @@ import { resolveVisibleRepliesPolicy } from "./dispatch-from-config.harness-defa
 import type { PrepareDispatchDeliveryReadyState } from "./dispatch-from-config.prepare-delivery.js";
 import type { DispatchFromConfigResult } from "./dispatch-from-config.types.js";
 import { InboundDedupePendingError } from "./inbound-dedupe-error.js";
-import { claimInboundDedupe } from "./inbound-dedupe.js";
+import { claimInboundDedupeAsync } from "./inbound-dedupe.js";
 import { emitMessageReceivedHooks as emitSharedMessageReceivedHooks } from "./message-received-hooks.js";
 import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { recordReplyOperationAgentTurn } from "./reply-operation-run-state.js";
@@ -364,14 +364,14 @@ export async function prepareDispatchOperationContext(state: PrepareDispatchDeli
   }
   const claimInput = () => {
     const reclaim = reclaimPendingInput;
-    return claimInboundDedupe(ctx, {
+    return claimInboundDedupeAsync(ctx, {
       reclaimPendingInput: reclaim ? () => !recorder!.hasPersisted() && reclaim() : undefined,
     });
   };
   const inboundDedupeClaim =
     reclaimPendingInput && recorder?.withPendingInputCurrent
       ? await recorder.withPendingInputCurrent(claimInput)
-      : claimInput();
+      : await claimInput();
   const lifecycle = params.replyOptions?.turnAdoptionLifecycle;
   // Recovery can arrive before the retired source finishes cleanup.
   if (inboundDedupeClaim.status === "inflight" && lifecycle?.admission === "exclusive") {

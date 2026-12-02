@@ -4,6 +4,11 @@ import {
 } from "@openclaw/normalization-core/number-coercion";
 import type { GatewayAuthRateLimitConfig } from "../config/types.gateway.js";
 import type { GatewayScheduledJob, GatewayScheduler } from "../infra/gateway-scheduler.js";
+import {
+  checkRedisAuthLockout,
+  recordRedisAuthFailure,
+  resetRedisAuthLockout,
+} from "../infra/redis/rate-limit.js";
 import { createDeferredCore, type Deferred } from "../shared/deferred.js";
 import { isLoopbackAddress, resolveClientIp } from "./net.js";
 
@@ -65,6 +70,7 @@ interface RateLimitCheckResult {
 
 export interface AuthRateLimiter {
   check(ip: string | undefined, scope?: string): RateLimitCheckResult;
+  checkAsync?(ip: string | undefined, scope?: string): Promise<RateLimitCheckResult>;
   recordFailure(ip: string | undefined, scope?: string): void;
   /**
    * Record a failed attempt and await any loopback penalty delay.
@@ -270,7 +276,41 @@ export function createGatewayAuthRateLimiter(
     } else if (!exempt && entry.attempts.length >= policy.maxAttempts) {
       entry.lockedUntil = now + policy.lockoutMs;
     }
+    if (!exempt) {
+      void recordRedisAuthFailure({
+        key,
+        maxAttempts: policy.maxAttempts,
+        windowMs: policy.windowMs,
+        lockoutMs: policy.lockoutMs,
+      });
+    }
     updatePruneJob();
+  }
+
+  async function checkAsync(
+    rawIp: string | undefined,
+    rawScope?: string,
+  ): Promise<RateLimitCheckResult> {
+    const local = check(rawIp, rawScope);
+    if (!local.allowed) {
+      return local;
+    }
+    const { key, ip } = resolveKey(rawIp, rawScope);
+    if (isExempt(ip)) {
+      return local;
+    }
+    const remote = await checkRedisAuthLockout({ key, maxAttempts: policy.maxAttempts });
+    if (!remote) {
+      return local;
+    }
+    if (!remote.allowed) {
+      return remote;
+    }
+    return {
+      allowed: true,
+      remaining: Math.min(local.remaining, remote.remaining),
+      retryAfterMs: 0,
+    };
   }
 
   function recordFailureAndDelay(rawIp: string | undefined, rawScope?: string): Promise<void> {
@@ -326,6 +366,7 @@ export function createGatewayAuthRateLimiter(
   function reset(rawIp: string | undefined, rawScope?: string): void {
     const { key } = resolveKey(rawIp, rawScope);
     entries.delete(key);
+    void resetRedisAuthLockout({ key });
     updatePruneJob();
   }
 
@@ -405,6 +446,7 @@ export function createGatewayAuthRateLimiter(
 
   const limiter = {
     check,
+    checkAsync,
     recordFailure,
     recordFailureAndDelay,
     reset,

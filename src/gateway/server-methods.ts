@@ -24,7 +24,7 @@ import {
 } from "../state/artifact-preserving-state-reads.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import {
-  consumeControlPlaneWriteBudget,
+  consumeControlPlaneWriteBudgetAsync,
   CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS,
   CONTROL_PLANE_RATE_LIMIT_WINDOW_MS,
 } from "./control-plane-rate-limit.js";
@@ -136,11 +136,13 @@ export async function runWithGatewayRequestEnvelope<T>(
   fn: () => T | Promise<T>,
   options: GatewayRequestEnvelopeOptions<T>,
 ): Promise<T> {
-  const rejectRateLimitedControlPlaneWrite = (): ReturnType<typeof errorShape> | undefined => {
+  const rejectRateLimitedControlPlaneWrite = async (): Promise<
+    ReturnType<typeof errorShape> | undefined
+  > => {
     if (!options.methodRegistry.isControlPlaneWrite(method)) {
       return undefined;
     }
-    const budget = consumeControlPlaneWriteBudget({ client, method });
+    const budget = await consumeControlPlaneWriteBudgetAsync({ client, method });
     if (budget.allowed) {
       return undefined;
     }
@@ -163,7 +165,7 @@ export async function runWithGatewayRequestEnvelope<T>(
   };
   const isSuspendPrepare = method === "gateway.suspend.prepare";
   const preAdmissionRateLimitError = isSuspendPrepare
-    ? rejectRateLimitedControlPlaneWrite()
+    ? await rejectRateLimitedControlPlaneWrite()
     : undefined;
   if (preAdmissionRateLimitError) {
     // Preparation must stay protected even before it owns the root admission that it closes.
@@ -212,7 +214,7 @@ export async function runWithGatewayRequestEnvelope<T>(
   async function invokeWithRequestScope() {
     const postAdmissionRateLimitError = isSuspendPrepare
       ? undefined
-      : rejectRateLimitedControlPlaneWrite();
+      : await rejectRateLimitedControlPlaneWrite();
     // A closed admission must reject first so refused writes do not exhaust the controller's
     // budget and strand it behind rate limiting after suspension resumes.
     if (postAdmissionRateLimitError) {

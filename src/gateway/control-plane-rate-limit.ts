@@ -2,6 +2,7 @@
 // caps bucket growth against unique-key memory pressure.
 import { normalizeOptionalString } from "@openclaw/normalization-core/string-coerce";
 import { pruneMapToMaxSize } from "../infra/map-size.js";
+import { consumeRedisFixedWindow } from "../infra/redis/rate-limit.js";
 import type { GatewayClient } from "./server-methods/types.js";
 
 export const CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS = 30;
@@ -80,6 +81,35 @@ export function consumeControlPlaneWriteBudget(params: {
     retryAfterMs: 0,
     key,
   };
+}
+
+/**
+ * Distributed fail-open variant of {@link consumeControlPlaneWriteBudget}.
+ * Uses Redis fixed-window counters when configured, falling back to local memory on error.
+ */
+export async function consumeControlPlaneWriteBudgetAsync(params: {
+  client: GatewayClient | null;
+  method: string;
+  nowMs?: number;
+}): Promise<{
+  allowed: boolean;
+  retryAfterMs: number;
+  key: string;
+}> {
+  const key = `${params.method}|${resolveControlPlaneRateLimitKey(params.client)}`;
+  const redisResult = await consumeRedisFixedWindow({
+    key,
+    maxRequests: CONTROL_PLANE_RATE_LIMIT_MAX_REQUESTS,
+    windowMs: CONTROL_PLANE_RATE_LIMIT_WINDOW_MS,
+  });
+  if (redisResult) {
+    return {
+      allowed: redisResult.allowed,
+      retryAfterMs: redisResult.retryAfterMs,
+      key,
+    };
+  }
+  return consumeControlPlaneWriteBudget(params);
 }
 
 /**
