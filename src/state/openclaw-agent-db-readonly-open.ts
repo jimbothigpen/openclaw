@@ -4,10 +4,12 @@ import { isMainThread } from "node:worker_threads";
 import { normalizeAgentId } from "@openclaw/normalization-core/agent-id";
 import { isDeletedAgentDatabasePath } from "../infra/agent-database-readers.js";
 import { assertEngineStoreExecutionAllowed } from "../infra/database-engine/admission-scope.js";
+import { createVirtualEngineAnchor } from "../infra/database-engine/anchorless.js";
 import { observeConnection } from "../infra/database-engine/observation.js";
 import { enableNodeSqliteKyselyStatementCache } from "../infra/kysely-sync-cache-state.js";
 import { openNodeSqliteDatabase, resolveExistingSqliteFileUri } from "../infra/node-sqlite.js";
 import type { EngineConnection } from "../infra/sql-connection.js";
+import { bindSqliteDatabaseAdmission } from "../infra/sqlite-database-admission.js";
 import { sqlitePrimaryResultCode } from "../infra/sqlite-error-diagnostics.js";
 import {
   admitSqliteSchema,
@@ -171,7 +173,7 @@ export function openOpenClawAgentDatabaseReadOnly(
       return { found: false, reason: "database-missing" };
     }
   }
-  if (!fs.existsSync(pathname)) {
+  if (!engineInput?.anchorless && !fs.existsSync(pathname)) {
     return { found: false, reason: "database-missing" };
   }
   // Verified-corrupt generations stay quarantined for reads as well as writes:
@@ -189,14 +191,19 @@ export function openOpenClawAgentDatabaseReadOnly(
   // is set, so a later PRAGMA leaves every earlier statement unprotected.
   let db: DatabaseSync;
   try {
-    db = engineInput
-      ? openNodeSqliteDatabase(resolveExistingSqliteFileUri(pathname), {
-          timeout: OPENCLAW_SQLITE_BUSY_TIMEOUT_MS,
-        })
-      : openSqliteReadOnlyDatabase(pathname, {
-          timeout: OPENCLAW_SQLITE_BUSY_TIMEOUT_MS,
-          ...(behavior.allowExtension ? { allowExtension: true } : {}),
-        });
+    if (engineInput?.anchorless) {
+      db = createVirtualEngineAnchor(`agent:${agentId}`);
+      bindSqliteDatabaseAdmission(db, db.location() ?? undefined);
+    } else {
+      db = engineInput
+        ? openNodeSqliteDatabase(resolveExistingSqliteFileUri(pathname), {
+            timeout: OPENCLAW_SQLITE_BUSY_TIMEOUT_MS,
+          })
+        : openSqliteReadOnlyDatabase(pathname, {
+            timeout: OPENCLAW_SQLITE_BUSY_TIMEOUT_MS,
+            ...(behavior.allowExtension ? { allowExtension: true } : {}),
+          });
+    }
   } catch (error) {
     recordOpenClawAgentDatabaseReadOpenFailure(error);
     throw error;
@@ -279,6 +286,13 @@ export function openOpenClawAgentDatabaseReadOnly(
     return { found: true, database };
   } catch (error) {
     close();
+    if (
+      engineInput?.anchorless &&
+      error instanceof Error &&
+      error.message.startsWith("Missing anchorless PostgreSQL")
+    ) {
+      return { found: false, reason: "database-missing" };
+    }
     recordOpenClawAgentDatabaseReadOpenFailure(error);
     throw error;
   }

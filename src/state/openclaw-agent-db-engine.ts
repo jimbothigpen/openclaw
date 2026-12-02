@@ -564,7 +564,9 @@ function admitAgentPostgres(
     throw new Error("Agent database has no current PostgreSQL schema admission");
   }
   // Nested worker writes must see the identity anchor's completed native admission.
-  admitSqliteSchema(db.anchor);
+  if (!isVirtualEngineAnchor(db.anchor)) {
+    admitSqliteSchema(db.anchor);
+  }
 }
 
 /** The existing agent owner retains the anchor and all execution/close custody. */

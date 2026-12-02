@@ -1,9 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isVirtualEngineAnchor } from "./database-engine/anchorless.js";
 import { postgresPhysicalFactsKey } from "./database-engine/physical-facts-contract.js";
 import { getPostgresPhysicalFacts } from "./database-engine/physical-facts.js";
 import { registerNodeSqliteDisposeCallback } from "./kysely-sync-cache-state.js";
-import type { EngineConnection, PostgresSqlConnection } from "./sql-connection.js";
-import { isPostgresSqlConnection } from "./sql-connection.js";
+import {
+  isPostgresSqlConnection,
+  type EngineConnection,
+  type PostgresSqlConnection,
+} from "./sql-connection.js";
 import {
   beginSqliteDatabaseAdmissionOperation,
   beginSqliteDatabaseWrite,
@@ -665,6 +669,9 @@ export function admitSqliteSchema(
   database: DatabaseSync,
   validateUserVersion?: (userVersion: number) => void,
 ): void {
+  if (isPostgresSqlConnection(database) || isVirtualEngineAnchor(database)) {
+    return;
+  }
   const owner = owners.get(database);
   if (!owner) {
     throw new Error("SQLite schema admission requires a connection tracked from native open");
@@ -697,9 +704,7 @@ export function adoptSqliteSchemaFacts(database: DatabaseSync, facts: SqliteSche
   owner.admitted = true;
   const current = getAdmittedSqliteSchemaFacts(database);
   return (
-    current !== undefined &&
-    current.schemaVersion === facts.schemaVersion &&
-    current.userVersion === facts.userVersion
+    current?.schemaVersion === facts.schemaVersion && current.userVersion === facts.userVersion
   );
 }
 
