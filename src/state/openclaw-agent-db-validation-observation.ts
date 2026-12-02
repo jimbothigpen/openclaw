@@ -1,7 +1,6 @@
-import { stat } from "node:fs/promises";
 import path from "node:path";
 import { observeOwnedDirectory } from "../infra/owned-directory-observation.js";
-import { assertDatabaseFileIdentity } from "../infra/sqlite-worker-identity.js";
+import { assertDatabasePathIdentityAsync } from "../infra/sqlite-worker-identity.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { OpenClawAgentDatabaseValidation } from "./openclaw-agent-db-validation-facts.js";
 
@@ -28,9 +27,10 @@ export function createAgentValidationObservation(
         return;
       }
       try {
-        assertDatabaseFileIdentity(await stat(pathname, { bigint: true }), {
+        await assertDatabasePathIdentityAsync(pathname, {
           key: `file:${validation.identity}`,
           birthtime: validation.birthtime,
+          canonicalPath: pathname,
         });
       } catch {
         if (readValidation(pathname) === validation) {

@@ -1,4 +1,3 @@
-import { stat } from "node:fs/promises";
 import { cloneEnvWithPlatformSemantics } from "../config/config-env-vars.js";
 import { createSessionWorkerExecutionSource } from "../config/sessions/session-worker-execution-source.js";
 import { resolveStateDir } from "../config/state-dir.js";
@@ -6,7 +5,7 @@ import { runtimeProcessEntrypoints } from "../infra/runtime-process-entrypoints.
 import { resolveRuntimeWorkerUrl } from "../infra/runtime-worker-url.js";
 import { getArtifactPreservingSqliteRead } from "../infra/sqlite-snapshot-source.js";
 import {
-  assertDatabaseFileIdentity,
+  assertDatabasePathIdentityAsync,
   readDatabasePathIdentity,
 } from "../infra/sqlite-worker-identity.js";
 import type { SqliteWorkerStore } from "../infra/sqlite-worker-store.js";
@@ -114,7 +113,7 @@ export async function loadPersistedPluginModelCatalogs(
         },
         controller.signal,
       );
-      assertDatabaseFileIdentity(await stat(options.path, { bigint: true }), identity);
+      await assertDatabasePathIdentityAsync(options.path, identity);
       assertCurrent();
       return catalogs;
     })();

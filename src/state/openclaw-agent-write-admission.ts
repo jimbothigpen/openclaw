@@ -1,5 +1,4 @@
 import { channel } from "node:diagnostics_channel";
-import { stat } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { isMainThread, threadId } from "node:worker_threads";
 import { racePromiseWithAbortSignal } from "../../packages/retry/src/index.js";
@@ -14,7 +13,7 @@ import {
 } from "../infra/sqlite-database-admission.js";
 import {
   assertExistingDatabaseIdentity,
-  assertDatabaseFileIdentity,
+  assertDatabasePathIdentityAsync,
   readDatabasePathIdentity,
   readDatabasePathIdentitySync,
   resolveDatabasePathKeyAsync,
@@ -325,7 +324,7 @@ async function runAgentDatabasePathWriteAdmission<T>(
               if (worker && !retained) {
                 if (identity.key.startsWith("file:")) {
                   try {
-                    assertDatabaseFileIdentity(await stat(pathname, { bigint: true }), identity);
+                    await assertDatabasePathIdentityAsync(pathname, identity);
                   } catch (cause) {
                     throw new Error("Agent database target changed before write admission", {
                       cause,

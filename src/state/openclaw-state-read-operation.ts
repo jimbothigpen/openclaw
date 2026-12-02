@@ -323,7 +323,7 @@ export function startOpenClawStateReadOperation(
         pathname,
         context.admission.identity.key,
       );
-    if (!snapshot && !borrowed && !(await statIfExists(pathname))) {
+    if (!snapshot && !borrowed && !isStatePostgres() && !(await statIfExists(pathname))) {
       authority.assertCurrent();
       return undefined;
     }

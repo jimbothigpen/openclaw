@@ -5,7 +5,10 @@ import { hasErrnoCode } from "../infra/errno.js";
 import { LruCache } from "../infra/lru-cache.js";
 import { resolveIdentityPathViaExistingAncestorSync } from "../infra/path-existence.js";
 import { isPathInside, normalizeWindowsPathPreservingCase } from "../infra/path-guards.js";
-import { normalizeDatabasePath } from "../infra/sqlite-worker-identity.js";
+import {
+  isAnchorlessIdentityMode,
+  normalizeDatabasePath,
+} from "../infra/sqlite-worker-identity.js";
 import type { OpenClawStateDatabaseOptions } from "./openclaw-state-db-contract.js";
 
 const stateSqlitePaths = new LruCache<string>(64);
@@ -17,6 +20,9 @@ export function resolveDatabasePath(options: OpenClawStateDatabaseOptions = {}):
 }
 
 export function existingPathOrUndefined(pathname: string): string | undefined {
+  if (isAnchorlessIdentityMode()) {
+    return pathname;
+  }
   try {
     statSync(pathname);
     return pathname;

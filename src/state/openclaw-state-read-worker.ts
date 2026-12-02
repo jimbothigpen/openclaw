@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { stat } from "node:fs/promises";
 import { getDatabaseProcessRole } from "../infra/database-engine/admission-scope.js";
 import { withStateDatabaseColdAdmissionAsync } from "../infra/gateway-state-owner-cold-admission.js";
 import { getPostgresPool } from "../infra/postgres-sync/pool.js";
@@ -8,7 +7,7 @@ import { captureRuntimeWorkerSource } from "../infra/runtime-worker-generation.j
 import { acquireSqliteDatabaseAdmissionTurn } from "../infra/sqlite-database-admission-turn.js";
 import { resolveSqliteDatabaseFilePath } from "../infra/sqlite-database-admission.js";
 import { throwSqliteLifecycleErrors } from "../infra/sqlite-lifecycle-errors.js";
-import { assertDatabaseFileIdentity } from "../infra/sqlite-worker-identity.js";
+import { assertDatabasePathIdentityAsync } from "../infra/sqlite-worker-identity.js";
 import {
   captureRetainedNativeWorkerSource,
   type RetainedNativeWorkerSource,
@@ -359,8 +358,9 @@ class StateReadTransport {
           authority.assertCurrent();
           // Queue admission can outlive the captured file at this pathname.
           if (expectedIdentity !== undefined) {
-            assertDatabaseFileIdentity(await stat(physicalLocation, { bigint: true }), {
+            await assertDatabasePathIdentityAsync(physicalLocation, {
               key: expectedIdentity,
+              canonicalPath: physicalLocation,
             });
             authority.assertCurrent();
           }
