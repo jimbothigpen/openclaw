@@ -1,6 +1,7 @@
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { runHttpConnectionRequest } from "../infra/http-request-lifecycle.js";
+import { handleOidcAuthHttpRequest } from "./oidc/http.js";
 import { createGatewayHttpRequestHandler } from "./server-http-request.js";
 import type { GatewayHttpRequestHandler, GatewayHttpServerOptions } from "./server-http.types.js";
 
@@ -20,7 +21,14 @@ export function createGatewayHttpServer(opts: GatewayHttpServerOptions): HttpSer
     opts.testListener ??
     (opts.tlsOptions ? createHttpsServer(opts.tlsOptions) : createHttpServer());
   requestHandlers.set(server, handler);
-  server.on("request", (req, res) => void handler(req, res));
+  server.on("request", (req, res) => {
+    void (async () => {
+      if (await handleOidcAuthHttpRequest(req, res)) {
+        return;
+      }
+      await handler(req, res);
+    })();
+  });
   server.once("close", () => handler.dispose());
   server.on("checkContinue", (req, res) => void handler(req, res, "continue"));
   server.on("checkExpectation", (req, res) => void handler(req, res, "reject"));

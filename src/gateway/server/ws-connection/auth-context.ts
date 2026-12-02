@@ -17,6 +17,7 @@ import {
   type ResolvedGatewayAuth,
 } from "../../auth.js";
 import { PROXY_ATTRIBUTION_REQUIRED_REASON } from "../../ingress-attribution.js";
+import { authorizeOidcGatewayRequest } from "../../oidc/http.js";
 import { withSerializedRateLimitAttempt } from "../../rate-limit-attempt-serialization.js";
 import { GATEWAY_DELEGATION_DENIED } from "../../trusted-proxy-delegation.js";
 
@@ -78,7 +79,7 @@ export async function resolveConnectAuthState(params: {
   const deviceCredential = params.hasDeviceIdentity ? (explicitDeviceToken ?? token) : undefined;
   const deferRateLimitFailure = Boolean(deviceCredential);
 
-  const authResult: GatewayAuthResult = await authorizeWsControlUiGatewayConnect({
+  let authResult: GatewayAuthResult = await authorizeWsControlUiGatewayConnect({
     auth: params.resolvedAuth,
     connectAuth: sharedConnectAuth,
     req: params.req,
@@ -89,6 +90,12 @@ export async function resolveConnectAuthState(params: {
     rateLimitScope: AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET,
     deferRateLimitFailure,
   });
+  if (!authResult.ok && authResult.reason !== PROXY_ATTRIBUTION_REQUIRED_REASON) {
+    const oidc = await authorizeOidcGatewayRequest(params.req);
+    if (oidc?.ok) {
+      authResult = { ok: true, method: "oidc", user: oidc.user };
+    }
+  }
 
   const sharedAuthResult =
     sharedConnectAuth &&

@@ -10,6 +10,7 @@ export type GatewayAuthMethod =
   | "device-token"
   | "bootstrap-token"
   | "trusted-proxy"
+  | "oidc"
   | "remote-ingress";
 
 export type GatewayAuthPolicy = Readonly<{
