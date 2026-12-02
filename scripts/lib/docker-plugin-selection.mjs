@@ -36,6 +36,7 @@ function collectPluginIdentities(extensionsRoot) {
 
 /** Resolve public Docker selections to the source directories used by build and prune steps. */
 export function resolveDockerPluginSelection(params) {
+  const label = params.label ?? "OPENCLAW_EXTENSIONS";
   const selection = typeof params.selection === "string" ? params.selection : "";
   const selectedIds = new Set(
     selection
@@ -54,17 +55,17 @@ export function resolveDockerPluginSelection(params) {
 
   for (const selectedId of selectedIds) {
     if (!PLUGIN_ID_RE.test(selectedId)) {
-      throw new Error(`invalid OPENCLAW_EXTENSIONS plugin id: ${selectedId}`);
+      throw new Error(`invalid ${label} plugin id: ${selectedId}`);
     }
     const matches = plugins.filter(
       (plugin) => plugin.dirName === selectedId || plugin.manifestId === selectedId,
     );
     if (matches.length === 0) {
-      throw new Error(`unknown OPENCLAW_EXTENSIONS plugin id: ${selectedId}`);
+      throw new Error(`unknown ${label} plugin id: ${selectedId}`);
     }
     if (matches.length > 1) {
       throw new Error(
-        `ambiguous OPENCLAW_EXTENSIONS plugin id: ${selectedId} (${matches
+        `ambiguous ${label} plugin id: ${selectedId} (${matches
           .map((plugin) => plugin.dirName)
           .join(", ")})`,
       );
@@ -75,10 +76,35 @@ export function resolveDockerPluginSelection(params) {
   return [...resolvedDirs].toSorted((left, right) => left.localeCompare(right));
 }
 
+export function resolveDockerPluginExclusions(params) {
+  const excludedDirs = resolveDockerPluginSelection({
+    extensionsRoot: params.extensionsRoot,
+    selection: params.exclusions ?? "",
+    label: "OPENCLAW_EXCLUDE_EXTENSIONS",
+  });
+  const selectedDirs = new Set(
+    resolveDockerPluginSelection({
+      extensionsRoot: params.extensionsRoot,
+      selection: params.selection ?? "",
+      label: "OPENCLAW_EXTENSIONS",
+    }),
+  );
+  const overlap = excludedDirs.filter((dirName) => selectedDirs.has(dirName));
+  if (overlap.length > 0) {
+    throw new Error(
+      `conflicting OPENCLAW_EXTENSIONS and OPENCLAW_EXCLUDE_EXTENSIONS plugin ids: ${overlap.join(", ")}`,
+    );
+  }
+  return excludedDirs;
+}
+
 function collectRequiredBundledPluginDirs(params) {
   const excluded = collectRootPackageExcludedExtensionDirs({
     cwd: path.dirname(params.rootPackagePath),
   });
+  for (const dirName of params.explicitlyExcluded ?? []) {
+    excluded.add(dirName);
+  }
   return collectPluginIdentities(params.extensionsRoot)
     .filter(({ dirName }) => {
       if (excluded.has(dirName)) {
@@ -100,27 +126,45 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
       extensionsRoot: process.argv[2],
       selection: process.argv[3] ?? "",
     };
-    let resolved = resolveDockerPluginSelection(params);
-    if (process.argv[4] === "--required-bundled") {
-      resolved = [
-        ...new Set([
-          ...resolved,
-          ...collectRequiredBundledPluginDirs({ ...params, rootPackagePath: process.argv[5] }),
-        ]),
-      ].toSorted((left, right) => left.localeCompare(right));
-    } else if (process.argv[4] === "--required-platform-packages") {
-      resolved = [
-        ...new Set(
-          resolved.flatMap((dirName) => {
-            const packageJsonPath = path.join(params.extensionsRoot, dirName, "package.json");
-            if (!fs.existsSync(packageJsonPath)) {
-              return [];
-            }
-            const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
-            return packageJson.openclaw?.install?.requiredPlatformPackages ?? [];
-          }),
-        ),
-      ].toSorted((left, right) => left.localeCompare(right));
+    let resolved;
+    if (process.argv[4] === "--resolve-exclusions") {
+      resolved = resolveDockerPluginExclusions({
+        extensionsRoot: params.extensionsRoot,
+        exclusions: params.selection,
+        selection: process.argv[5] ?? "",
+      });
+    } else {
+      resolved = resolveDockerPluginSelection(params);
+      if (process.argv[4] === "--required-bundled") {
+        const explicitlyExcluded = resolveDockerPluginExclusions({
+          extensionsRoot: params.extensionsRoot,
+          exclusions: process.env.OPENCLAW_EXCLUDE_EXTENSIONS ?? "",
+          selection: params.selection,
+        });
+        resolved = [
+          ...new Set([
+            ...resolved,
+            ...collectRequiredBundledPluginDirs({
+              ...params,
+              rootPackagePath: process.argv[5],
+              explicitlyExcluded,
+            }),
+          ]),
+        ].toSorted((left, right) => left.localeCompare(right));
+      } else if (process.argv[4] === "--required-platform-packages") {
+        resolved = [
+          ...new Set(
+            resolved.flatMap((dirName) => {
+              const packageJsonPath = path.join(params.extensionsRoot, dirName, "package.json");
+              if (!fs.existsSync(packageJsonPath)) {
+                return [];
+              }
+              const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+              return packageJson.openclaw?.install?.requiredPlatformPackages ?? [];
+            }),
+          ),
+        ].toSorted((left, right) => left.localeCompare(right));
+      }
     }
     if (resolved.length > 0) {
       process.stdout.write(`${resolved.join("\n")}\n`);
