@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { createVirtualEngineAnchor } from "../infra/database-engine/anchorless.js";
 import type { PostgresSchemaFragment, StoreSchema } from "../infra/database-engine/contract.js";
 import { openEngineStore } from "../infra/database-engine/open.js";
 import {
@@ -14,6 +15,7 @@ import {
 import { getAdmittedPostgresSchema } from "../infra/database-engine/postgres-schema.js";
 import { isPostgresSqlConnection, type PostgresSqlConnection } from "../infra/sql-connection.js";
 import {
+  bindSqliteDatabaseAdmission,
   invalidateLocalSqliteSchemaAdmissions,
   publishSqliteDatabaseSchemaChange,
 } from "../infra/sqlite-database-admission.js";
@@ -598,8 +600,14 @@ export function ensureStatePostgresFragment(db: PostgresSqlConnection, table: st
 }
 
 export function openExistingStatePostgresConnection(pathname: string, expectedIdentity?: string) {
-  if (!stateEngineInput()) {
+  const input = stateEngineInput();
+  if (!input) {
     return undefined;
+  }
+  if (input.anchorless) {
+    const anchor = createVirtualEngineAnchor("state");
+    bindSqliteDatabaseAdmission(anchor, anchor.location() ?? undefined);
+    return openExistingStatePostgresConnectionFromAnchor(anchor, pathname);
   }
   const anchor = openTrackedStateDatabase(pathname, { existingOnly: true, expectedIdentity });
   return openExistingStatePostgresConnectionFromAnchor(anchor, pathname);
@@ -616,12 +624,18 @@ export function openExistingStatePostgresConnectionFromAnchor(
     if (!input) {
       throw new Error("PostgreSQL state inspection requires the configured state connection.");
     }
-    admitStateSchemaFacts(anchor, pathname);
+    if (!input.anchorless) {
+      admitStateSchemaFacts(anchor, pathname);
+    }
     const selected = openEngineStore({
       anchor,
+      storeKey: "state",
       schema: stateEngineSchema,
       input,
-      inspectSqlite: () => inspectStateSqlite(anchor),
+      inspectSqlite: () =>
+        input.anchorless
+          ? { hasExistingData: false, hasEngineAnchor: false }
+          : inspectStateSqlite(anchor),
       prepareAnchor: () => {},
       openSqlite: () => {},
       existingOnly: true,

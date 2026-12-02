@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { getEnvOrFile } from "../env-secret-files.js";
+import { isTruthyEnvValue } from "../env.js";
 import { listDatabaseEngineStores } from "./registry.js";
 import type {
   DatabaseEngineFamily,
@@ -38,7 +40,20 @@ export function withDatabaseEngineSelection<T>(
 /** Each store consumes its boot-selected family without resolving configuration again. */
 export function getDatabaseEngineInput(family: DatabaseEngineFamily): DatabaseEngineInput {
   const selection = getDatabaseEngineSelection();
-  return selection?.effectiveEngines[family] === "postgres" ? selection.postgres : undefined;
+  if (selection) {
+    return selection.effectiveEngines[family] === "postgres" ? selection.postgres : undefined;
+  }
+  if (isTruthyEnvValue(process.env.OPENCLAW_DB_ANCHORLESS)) {
+    const connection = getEnvOrFile("OPENCLAW_POSTGRES_URL")?.trim();
+    if (connection) {
+      return Object.freeze({
+        connection,
+        schemaPrefix: process.env.OPENCLAW_POSTGRES_SCHEMA_PREFIX?.trim() || "openclaw",
+        anchorless: true as const,
+      });
+    }
+  }
+  return undefined;
 }
 
 /** Boot owns this process-lifetime fact; asynchronous callers never change it. */

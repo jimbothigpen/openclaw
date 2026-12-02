@@ -166,6 +166,9 @@ export class SqliteDatabaseCleanCloseSeals {
       return;
     }
     this.markLoaded(record);
+    if (record.descriptor < 0) {
+      return;
+    }
     record.cleanCloseRefusal = "malformed-proof";
     try {
       if (prepared?.refusal) {
@@ -346,6 +349,9 @@ export class SqliteDatabaseCleanCloseSeals {
         return false;
       }
       try {
+        if (record.descriptor < 0) {
+          return false;
+        }
         const file = fs.fstatSync(record.descriptor, { bigint: true });
         if (
           identity(fs.statSync(record.location, { bigint: true })) !== record.identity ||

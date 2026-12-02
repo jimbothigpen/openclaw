@@ -118,6 +118,11 @@ export function createSqliteDatabaseDescriptorOwner(
         throw new Error("SQLite Worker path no longer matches its borrowed native owner");
       }
       const exists = observed.key.startsWith("file:");
+      if (observed.key.startsWith("file:0:")) {
+        const record = state.registry.retainVirtualLocation(observed.canonicalPath);
+        seals.markLoaded(record);
+        return observed;
+      }
       const creator = !exists && create ? params.create : undefined;
       if (!exists && !creator) {
         return observed;
@@ -312,7 +317,10 @@ export function createSqliteDatabaseDescriptorOwner(
   }
 
   function pathAdmission(location: string, observedIdentity?: string): Admission | undefined {
-    if (location.startsWith("anchorless://")) {
+    if (
+      location.startsWith("anchorless://") ||
+      (process.env.OPENCLAW_DB_ANCHORLESS === "1" && !fs.existsSync(location))
+    ) {
       const record = state.registry.retainVirtualLocation(location);
       seals.markLoaded(record);
       return record;
@@ -409,7 +417,10 @@ export function createSqliteDatabaseDescriptorOwner(
     location: string,
     options: { create?: boolean } = {},
   ): string | undefined {
-    if (location.startsWith("anchorless://")) {
+    if (
+      location.startsWith("anchorless://") ||
+      (process.env.OPENCLAW_DB_ANCHORLESS === "1" && !fs.existsSync(location))
+    ) {
       const record = state.registry.retainVirtualLocation(location);
       seals.markLoaded(record);
       return record.identity;
