@@ -63,6 +63,10 @@ export const DatabaseConfigSchema = z
             label: "PostgreSQL Gateway Ownership",
             help: "Scope of Gateway state ownership (default: state-directory, a local lock file). installation also holds a PostgreSQL session advisory lock keyed by the database and schema prefix, so a second Gateway or maintenance owner for the same installation is refused on any host, and losing that session stops the Gateway. Requires every configurable family to use postgres. Store anchors and other local files are unchanged; see the PostgreSQL operator guide.",
           }),
+        anchorless: z.boolean().optional().register(configUiMetadata, {
+          label: "PostgreSQL Anchorless Mode",
+          help: "Resolve PostgreSQL store identities from a PostgreSQL catalog table instead of local SQLite anchor files (also enabled via OPENCLAW_DB_ANCHORLESS=1). Designed for stateless containers.",
+        }),
       })
       .optional()
       .register(configUiMetadata, {

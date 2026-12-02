@@ -8,6 +8,10 @@ import {
 import { isNativeClientCredentialBootstrap } from "../infra/client-credential-native-bootstrap.js";
 import type { ClientCredentialCustody } from "../infra/client-credential-store.js";
 import { withEngineStoreAdmission } from "../infra/database-engine/admission-scope.js";
+import {
+  createVirtualEngineAnchor,
+  isStatelessContainerMode,
+} from "../infra/database-engine/anchorless.js";
 import { openEngineStore } from "../infra/database-engine/open.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import {
@@ -22,6 +26,7 @@ import {
   setSqliteBusyTimeout,
   type SqliteLockFailureReporting,
 } from "../infra/sqlite-busy-timeout.js";
+import { bindSqliteDatabaseAdmission } from "../infra/sqlite-database-admission.js";
 import { quarantineOrphanedSqliteSidecars } from "../infra/sqlite-files.js";
 import { isTerminalSqliteIntegrityError } from "../infra/sqlite-integrity.js";
 import { createSqliteLifecycleAggregateError } from "../infra/sqlite-lifecycle-errors.js";
@@ -179,6 +184,74 @@ function* openUnpublishedStateDatabaseSteps(
   params: UnpublishedStateDatabaseOptions,
   schemaOwned = false,
 ): StateOpenSteps {
+  const anchorlessEngine = stateEngineInput();
+  if (anchorlessEngine?.anchorless) {
+    const anchor = createVirtualEngineAnchor("state");
+    bindSqliteDatabaseAdmission(anchor, anchor.location() ?? undefined);
+    let selected: EngineConnection = anchor;
+    try {
+      const openAnchorless = () =>
+        openEngineStore({
+          anchor,
+          storeKey: "state",
+          schema: stateEngineSchema,
+          input: anchorlessEngine,
+          existingOnly: params.existingSchema,
+          inspectSqlite: () => ({ hasExistingData: false, hasEngineAnchor: false }),
+          prepareAnchor: () => {},
+          openSqlite: () => {},
+          admitPostgres: (database, fresh) => {
+            admitStatePostgres(database, fresh);
+            if (fresh) {
+              migrateCronDefaultStoreIdentity(database, {
+                previousVersion: 0,
+                legacyDefaultStoreKey: resolveCronIdentityMigrationDefaultStoreKey(params.env),
+                fresh: true,
+              });
+            }
+          },
+          beforeMigrate: (database, fromVersion) => {
+            if (fromVersion === CLIENT_CREDENTIAL_CUTOVER_SCHEMA_VERSION - 1) {
+              advanceStateSchemaContentVersion(database, {
+                fromVersion,
+                toVersion: CLIENT_CREDENTIAL_CUTOVER_SCHEMA_VERSION,
+              });
+            }
+          },
+        });
+      yield {
+        run() {
+          selected = openAnchorless();
+        },
+        async runAsync() {
+          selected = openAnchorless();
+        },
+      };
+      if (!isStatelessContainerMode(params.env)) {
+        assertOpenClawStateWriteAllowed({
+          database: selected,
+          databasePath: params.pathname,
+          env: params.env,
+        });
+      }
+      return {
+        db: selected,
+        path: params.pathname,
+        walMaintenance: {
+          checkpoint: () => false,
+          stop: async () => {},
+          close: () => true,
+          reclaimFreePages: createSqliteWalReclamationResult,
+        },
+      };
+    } catch (error) {
+      openClawStateDatabaseCache.closeUnpublishedOpenClawStateDatabaseHandle({
+        db: selected,
+        path: params.pathname,
+      });
+      throw error;
+    }
+  }
   const existingIdentity = getSqliteWorkerExistingDatabaseIdentity(params.pathname);
   const original =
     params.existingSchema || existingIdentity

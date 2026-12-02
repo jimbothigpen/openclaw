@@ -39,6 +39,7 @@ import {
   openClientCredentialCustodyAsync,
   type ClientCredentialCustody,
 } from "./client-credential-store.js";
+import { isStatelessContainerMode, isVirtualEngineAnchor } from "./database-engine/anchorless.js";
 import { readEngineAnchor } from "./database-engine/open.js";
 import { assertStateDatabaseAccessAllowed } from "./gateway-state-owner.js";
 import {
@@ -46,6 +47,7 @@ import {
   executeSqliteQueryTakeFirstSync,
   getNodeSqliteKysely,
 } from "./kysely-sync.js";
+import { sqlPublicationAnchor } from "./sql-connection.js";
 import { isPostgresSqlConnection, type EngineConnection } from "./sql-connection.js";
 import { hasSqlitePostCommitScope, stageSqliteTransactionState } from "./sqlite-post-commit.js";
 import { runSqliteImmediateTransactionSync } from "./sqlite-transaction.js";
@@ -202,6 +204,12 @@ export function bindFreshClientCredentialStore(
   source: EngineConnection,
   options: { path: string; env: NodeJS.ProcessEnv; custody?: ClientCredentialCustody | null },
 ): void {
+  if (
+    isStatelessContainerMode(options.env) ||
+    isVirtualEngineAnchor(sqlPublicationAnchor(source))
+  ) {
+    return;
+  }
   if (!source.isTransaction || !hasSqlitePostCommitScope(source)) {
     throw new Error("Client credential bootstrap has no source commit lifecycle.");
   }

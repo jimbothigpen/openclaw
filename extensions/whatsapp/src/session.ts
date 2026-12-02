@@ -26,6 +26,7 @@ import {
   writeCredsJsonAtomically,
   writeWebCredsRawAtomically,
 } from "./creds-persistence.js";
+import { shouldUsePluginStateWhatsAppAuth, usePluginStateAuthState } from "./plugin-state-auth.js";
 import { renderQrTerminal } from "./qr-terminal.js";
 import { formatError, getStatusCode } from "./session-errors.js";
 import {
@@ -149,24 +150,35 @@ async function createWaSocketInternal(
   );
   const logger = toPinoLikeLogger(baseLogger, verbose ? "info" : "silent");
   const authDir = resolveUserPath(opts.authDir ?? resolveDefaultWebAuthDir());
-  await rejectUnsafeWebCredsPath(authDir);
-  await opts.beforeCredentialPersistence?.();
-  await ensureDir(authDir);
   const sessionLogger = getChildLogger({ module: "web-session" });
-  const queueResult = await waitForCredsSaveQueueWithTimeout(authDir);
-  if (queueResult === "timed_out") {
-    sessionLogger.warn({ authDir }, CREDS_FLUSH_TIMEOUT_MESSAGE);
+  const useDbAuth = shouldUsePluginStateWhatsAppAuth();
+  let state: Awaited<ReturnType<typeof useMultiFileAuthState>>["state"];
+  let saveCreds: () => Promise<void>;
+  if (useDbAuth) {
+    await opts.beforeCredentialPersistence?.();
+    const dbAuth = await usePluginStateAuthState(authDir);
+    state = dbAuth.state;
+    saveCreds = dbAuth.saveCreds;
   } else {
     await rejectUnsafeWebCredsPath(authDir);
-    await restoreCredsFromBackupIfNeeded(authDir, {
-      beforeCredentialPersistence: opts.beforeCredentialPersistence,
-    });
+    await opts.beforeCredentialPersistence?.();
+    await ensureDir(authDir);
+    const queueResult = await waitForCredsSaveQueueWithTimeout(authDir);
+    if (queueResult === "timed_out") {
+      sessionLogger.warn({ authDir }, CREDS_FLUSH_TIMEOUT_MESSAGE);
+    } else {
+      await rejectUnsafeWebCredsPath(authDir);
+      await restoreCredsFromBackupIfNeeded(authDir, {
+        beforeCredentialPersistence: opts.beforeCredentialPersistence,
+      });
+    }
+    await rejectUnsafeWebCredsPath(authDir);
+    const multiFile = await useMultiFileAuthState(authDir);
+    state = multiFile.state;
+    saveCreds = async () => {
+      await writeCredsJsonAtomically(authDir, state.creds);
+    };
   }
-  await rejectUnsafeWebCredsPath(authDir);
-  const { state } = await useMultiFileAuthState(authDir);
-  const saveCreds = async () => {
-    await writeCredsJsonAtomically(authDir, state.creds);
-  };
   const version = await resolveWaWebVersion(sessionLogger);
   const waWebSocketUrl = resolveWaWebSocketUrl(opts.waWebSocketUrl) ?? resolveEnvWaWebSocketUrl();
   // The media agent owns proxy failures; an absent agent permits direct uploads.
@@ -281,35 +293,37 @@ async function createWaSocketInternal(
       authDir,
       async () => {
         const beforeCredentialPersistence = opts.beforeCredentialPersistence;
-        let backup: { content: string; filePath: string } | undefined;
-        try {
-          // Best-effort backup so we can recover after abrupt restarts.
-          // Important: don't clobber a good backup with a corrupted/truncated creds.json.
-          const credsPath = resolveWebCredsPath(authDir);
-          const backupPath = resolveWebCredsBackupPath(authDir);
-          const raw = readCredsJsonRaw(credsPath);
-          if (raw) {
+        if (!useDbAuth) {
+          let backup: { content: string; filePath: string } | undefined;
+          try {
+            // Best-effort backup so we can recover after abrupt restarts.
+            // Important: don't clobber a good backup with a corrupted/truncated creds.json.
+            const credsPath = resolveWebCredsPath(authDir);
+            const backupPath = resolveWebCredsBackupPath(authDir);
+            const raw = readCredsJsonRaw(credsPath);
+            if (raw) {
+              try {
+                JSON.parse(raw);
+                backup = { content: raw, filePath: backupPath };
+              } catch {
+                // keep existing backup
+              }
+            }
+          } catch {
+            // ignore backup failures
+          }
+
+          if (backup) {
+            await beforeCredentialPersistence?.();
             try {
-              JSON.parse(raw);
-              backup = { content: raw, filePath: backupPath };
+              await writeWebCredsRawAtomically({
+                filePath: backup.filePath,
+                content: backup.content,
+                tempPrefix: ".creds.backup",
+              });
             } catch {
               // keep existing backup
             }
-          }
-        } catch {
-          // ignore backup failures
-        }
-
-        if (backup) {
-          await beforeCredentialPersistence?.();
-          try {
-            await writeWebCredsRawAtomically({
-              filePath: backup.filePath,
-              content: backup.content,
-              tempPrefix: ".creds.backup",
-            });
-          } catch {
-            // keep existing backup
           }
         }
 

@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
 import { z } from "zod";
+import { getBufferFromEnvS3, putBufferToEnvS3 } from "../../storage/env-s3.js";
 import { resolveSessionArtifactDirectory } from "./paths.js";
 import type { SessionColdArchive } from "./session-accessor.sqlite-archive-types.js";
 
@@ -40,6 +41,16 @@ export function resolveSessionColdArchivePath(storePath: string, archiveName: st
   return path.join(resolveSessionArtifactDirectory(storePath), "cold", archiveName);
 }
 
+export async function mirrorColdArchiveToEnvS3(
+  archiveName: string,
+  bytes: Buffer,
+): Promise<boolean> {
+  if (!/^[a-f0-9]{64}\.jsonl\.zst$/.test(archiveName)) {
+    throw new Error("Invalid cold transcript archive name");
+  }
+  return putBufferToEnvS3(`cold/${archiveName}`, bytes, { failOpen: true });
+}
+
 export async function readVerifiedSessionColdArchive(params: {
   storePath: string;
   archive: SessionColdFile;
@@ -50,7 +61,14 @@ export async function readVerifiedSessionColdArchive(params: {
       ? Buffer.from(archive.archive_blob ?? [])
       : await fs
           .readFile(resolveSessionColdArchivePath(params.storePath, archive.archive_name))
-          .catch((error: unknown) => {
+          .catch(async (error: unknown) => {
+            const fromS3 = await getBufferFromEnvS3(`cold/${archive.archive_name}`, {
+              maxBytes: MAX_COLD_ARCHIVE_BYTES,
+              failOpen: true,
+            });
+            if (fromS3) {
+              return fromS3;
+            }
             throw missingSessionColdArchive(archive.archive_name, error);
           });
   return verifySessionColdArchiveBytes(bytes, archive);

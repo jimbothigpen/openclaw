@@ -312,6 +312,11 @@ export function createSqliteDatabaseDescriptorOwner(
   }
 
   function pathAdmission(location: string, observedIdentity?: string): Admission | undefined {
+    if (location.startsWith("anchorless://")) {
+      const record = state.registry.retainVirtualLocation(location);
+      seals.markLoaded(record);
+      return record;
+    }
     try {
       let retained = state.registry.forLocation(location);
       if (!retained) {
@@ -404,6 +409,11 @@ export function createSqliteDatabaseDescriptorOwner(
     location: string,
     options: { create?: boolean } = {},
   ): string | undefined {
+    if (location.startsWith("anchorless://")) {
+      const record = state.registry.retainVirtualLocation(location);
+      seals.markLoaded(record);
+      return record.identity;
+    }
     const target = resolveAdmissionTarget(location, options.create);
     if (!target) {
       return undefined;

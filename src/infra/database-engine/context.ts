@@ -64,6 +64,7 @@ function assertSameDatabaseEngineSelection(
     previous.postgres?.connectionEnvKey !== next.postgres?.connectionEnvKey ||
     previous.postgres?.readOnly !== next.postgres?.readOnly ||
     previous.postgres?.ownership !== next.postgres?.ownership ||
+    previous.postgres?.anchorless !== next.postgres?.anchorless ||
     listDatabaseEngineStores().some(
       ({ id }) => previous.effectiveEngines[id] !== next.effectiveEngines[id],
     )

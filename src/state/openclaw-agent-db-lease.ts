@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { threadId } from "node:worker_threads";
 import { withEngineStoreAdmission } from "../infra/database-engine/admission-scope.js";
+import { isStatelessContainerMode } from "../infra/database-engine/anchorless.js";
+import { getDatabaseEngineInput } from "../infra/database-engine/context.js";
 import {
   executeSqliteQuerySync,
   executeSqliteQueryTakeFirstSync,
@@ -406,7 +408,12 @@ export function recordOpenClawAgentDatabaseAdmission(
 ): void {
   runOpenClawStateWriteTransaction(
     (database) => {
-      ensureOpenClawQuarantineStore(params.env ?? process.env);
+      if (
+        !isStatelessContainerMode(params.env ?? process.env) &&
+        !getDatabaseEngineInput("agent")?.anchorless
+      ) {
+        ensureOpenClawQuarantineStore(params.env ?? process.env);
+      }
       const completed = executeSqliteQuerySync(
         database.db,
         getNodeSqliteKysely<AgentDatabaseLeaseDatabase>(database.db)

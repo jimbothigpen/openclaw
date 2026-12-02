@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MEMORY_PATH_POSTGRES_INDEX_SQL } from "../../packages/memory-host-sdk/src/host/memory-path-postgres.js";
 import { admitStoreSearch } from "../infra/database-engine/adapters.js";
+import { isVirtualEngineAnchor } from "../infra/database-engine/anchorless.js";
 import { getDatabaseEngineInput } from "../infra/database-engine/context.js";
 import type { SearchSchema, StoreSchema } from "../infra/database-engine/contract.js";
 import { openEngineStore } from "../infra/database-engine/open.js";
@@ -580,7 +581,11 @@ export function openAgentEngineStore(
     throw new Error("Creating an agent database requires an agent owner");
   }
   const input = agentEngineInput();
+  const anchorless = input?.anchorless === true || isVirtualEngineAnchor(anchor);
   const inspectSqlite = () => {
+    if (anchorless) {
+      return { hasEngineAnchor: false, hasExistingData: false };
+    }
     const facts = getAdmittedSqliteSchemaFacts(anchor) ?? captureSqliteSchemaFacts(anchor);
     return {
       hasEngineAnchor: facts.tables.has("openclaw_engine_anchor"),
@@ -589,10 +594,11 @@ export function openAgentEngineStore(
       ),
     };
   };
-  const retainedPostgres = Boolean(input && inspectSqlite().hasEngineAnchor);
+  const retainedPostgres = Boolean(input && !anchorless && inspectSqlite().hasEngineAnchor);
   const open = () =>
     openEngineStore({
       anchor,
+      storeKey: agentId ? `agent:${agentId}` : pathname,
       schema: agentEngineSchema,
       input,
       existingOnly: existingOnly || retainedPostgres,
@@ -606,7 +612,7 @@ export function openAgentEngineStore(
     });
   // Publish the anchor only after PostgreSQL commits its schema and agent identity.
   // A crash between commits can leave an unused initialized namespace, never an incomplete anchor.
-  return input && !existingOnly && !retainedPostgres
+  return input && !anchorless && !existingOnly && !retainedPostgres
     ? runSqliteImmediateTransactionSync(anchor, open)
     : open();
 }

@@ -2,6 +2,7 @@ import { createConfigRuntimeEnv } from "../../config/config-env-vars.js";
 import { resolveConfigSecretRef } from "../../config/resolution-facts.js";
 import type { OpenClawConfig } from "../../config/types.js";
 import { resolveCanonicalConfiguredSecretInputString as resolveConfiguredSecretInputString } from "../../gateway/resolve-configured-secret-input-string.js";
+import { isTruthyEnvValue } from "../env.js";
 import { resolveDatabaseFamilyEngines } from "./registry.js";
 import type { DatabaseEngineInput, DatabaseEngineSelection } from "./types.js";
 export type { DatabaseEngineInput } from "./types.js";
@@ -68,6 +69,10 @@ async function resolveDatabasePostgresInput(
       : {}),
     ...(config.database?.postgres?.ownership === "installation"
       ? { ownership: "installation" as const }
+      : {}),
+    ...(config.database?.postgres?.anchorless === true ||
+    isTruthyEnvValue(env.OPENCLAW_DB_ANCHORLESS)
+      ? { anchorless: true as const }
       : {}),
   });
 }

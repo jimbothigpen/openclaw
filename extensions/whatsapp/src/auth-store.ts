@@ -29,6 +29,11 @@ import {
   type CredsQueueWaitResult,
 } from "./creds-persistence.js";
 import { resolveComparableIdentity, type WhatsAppSelfIdentity } from "./identity.js";
+import {
+  clearPluginStateWebAuth,
+  pluginStateWebAuthExists,
+  shouldUsePluginStateWhatsAppAuth,
+} from "./plugin-state-auth.js";
 import type { WebChannel } from "./targets-runtime.js";
 export { hasWebCredsSync, readCredsJsonRaw, resolveWebCredsBackupPath, resolveWebCredsPath };
 
@@ -128,6 +133,9 @@ export async function restoreCredsFromBackupIfNeeded(
 
 export async function webAuthExists(authDir: string = resolveDefaultWebAuthDir()) {
   const resolvedAuthDir = resolveUserPath(authDir);
+  if (shouldUsePluginStateWhatsAppAuth()) {
+    return pluginStateWebAuthExists(resolvedAuthDir);
+  }
   const credsPath = resolveWebCredsPath(resolvedAuthDir);
   const raw = await readWebCredsJsonRaw(credsPath);
   return raw !== null && isValidJson(raw);
@@ -313,6 +321,16 @@ export async function logoutWeb(params: {
 }) {
   const runtime = params.runtime ?? defaultRuntime;
   const resolvedAuthDir = resolveUserPath(params.authDir ?? resolveDefaultWebAuthDir());
+  if (shouldUsePluginStateWhatsAppAuth()) {
+    await params.beforeCredentialPersistence?.();
+    const cleared = await clearPluginStateWebAuth(resolvedAuthDir);
+    if (!cleared) {
+      runtime.log(info("No WhatsApp Web session found; nothing to delete."));
+      return false;
+    }
+    runtime.log(success("Cleared WhatsApp Web credentials."));
+    return true;
+  }
   const barrierResult = await waitForWebAuthBarrier(resolvedAuthDir, "logoutWeb");
   if (barrierResult === "timed_out") {
     runtime.log(
