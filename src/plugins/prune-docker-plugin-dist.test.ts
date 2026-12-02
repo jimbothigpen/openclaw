@@ -370,4 +370,41 @@ describe("pruneDockerPluginDist", () => {
     const requireFromRepo = createRequire(path.join(repoRoot, "package.json"));
     expect(() => requireFromRepo("grammy")).not.toThrow();
   });
+
+  it("prunes explicitly excluded default plugins and rejects conflicting selection/exclusion", () => {
+    const repoRoot = makeRepoRoot(["optional-client"], {
+      dependencies: { "root-dep": "1.0.0" },
+    });
+    writeDistPluginFile(repoRoot, "dist", "knowledge");
+    writeDistPluginFile(repoRoot, "dist-runtime", "knowledge");
+    writePluginSourcePackage(repoRoot, "knowledge", {
+      dependencies: { "knowledge-only-dep": "1.0.0" },
+    });
+    writeNodePackage(repoRoot, "root-dep", { version: "1.0.0" });
+    writeNodePackage(repoRoot, "knowledge-only-dep", { version: "1.0.0" });
+
+    const removed = pruneDockerPluginDist({
+      cwd: repoRoot,
+      env: {
+        OPENCLAW_EXTENSIONS: "",
+        OPENCLAW_EXCLUDE_EXTENSIONS: "knowledge",
+      },
+    });
+
+    expect(removed).toContain("node_modules/knowledge-only-dep");
+    expect(removed).toContain("extensions/knowledge");
+    expect(removed).toContain("dist/extensions/knowledge");
+    expect(removed).toContain("dist-runtime/extensions/knowledge");
+    expect(fs.existsSync(path.join(repoRoot, "node_modules", "root-dep"))).toBe(true);
+
+    expect(() =>
+      pruneDockerPluginDist({
+        cwd: repoRoot,
+        env: {
+          OPENCLAW_EXTENSIONS: "knowledge",
+          OPENCLAW_EXCLUDE_EXTENSIONS: "knowledge",
+        },
+      }),
+    ).toThrow(/conflicting OPENCLAW_EXTENSIONS and OPENCLAW_EXCLUDE_EXTENSIONS/);
+  });
 });

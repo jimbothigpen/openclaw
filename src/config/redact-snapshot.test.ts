@@ -487,4 +487,26 @@ describe("restoreRedactedValues", () => {
     expect(result.ok).toBe(false);
     expect(result.humanReadableMessage).toContain("requires a provider field");
   });
+
+  it("redacts and restores unhinted SecretRef ids under heuristic *token paths", () => {
+    const original = {
+      plugins: {
+        entries: {
+          custom: {
+            config: {
+              botToken: { source: "file", provider: "default", id: "/run/secrets/custom_token" },
+            },
+          },
+        },
+      },
+    };
+    const redacted = redactConfigSnapshot(makeSnapshot(original)).config;
+    expect(redacted.plugins.entries.custom.config.botToken).toEqual({
+      source: "file",
+      provider: "default",
+      id: REDACTED_SENTINEL,
+    });
+    const restored = restoreRedactedValues(redacted, original);
+    expect(restored).toEqual(original);
+  });
 });

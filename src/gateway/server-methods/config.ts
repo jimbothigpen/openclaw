@@ -659,7 +659,7 @@ export const configHandlers: GatewayRequestHandlers = {
       replaceArrayPaths: replacePaths,
     });
     const uiHints = loadGatewayConfigRedactionHints();
-    const restoredMerge = restoreRedactedValues(mergedSource, snapshot.config, uiHints);
+    const restoredMerge = restoreRedactedValues(mergedSource, sourceConfig, uiHints);
     if (!restoredMerge.ok) {
       respondError(
         respond,

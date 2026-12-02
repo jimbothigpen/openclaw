@@ -11,6 +11,8 @@
 ARG OPENCLAW_RUNTIME_ASSETS=runtime-assets
 ARG OPENCLAW_INSTALLED_RUNTIME_INPUT=installed-runtime-directory-input
 ARG OPENCLAW_EXTENSIONS=""
+ARG OPENCLAW_EXCLUDE_EXTENSIONS=""
+ARG OPENCLAW_PRUNE_SQLITE_VEC=""
 ARG OPENCLAW_BUNDLED_PLUGIN_DIR=extensions
 ARG OPENCLAW_DOCKER_BUILD_NODE_OPTIONS="--max-old-space-size=8192"
 ARG OPENCLAW_DOCKER_BUILD_TSDOWN_MAX_OLD_SPACE_MB=""
@@ -31,6 +33,7 @@ ARG OPENCLAW_BUN_IMAGE="docker.io/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15ba
 
 FROM ${OPENCLAW_NODE_TRIXIE_IMAGE} AS workspace-deps
 ARG OPENCLAW_EXTENSIONS
+ARG OPENCLAW_EXCLUDE_EXTENSIONS
 ARG OPENCLAW_BUNDLED_PLUGIN_DIR
 # Frozen installs validate every lockfile importer's manifest, including unselected plugins.
 # Stage all workspace manifests, then filter dependency installation separately.
@@ -53,9 +56,11 @@ RUN mkdir -p /out/packages /out/examples "/out/${OPENCLAW_BUNDLED_PLUGIN_DIR}" &
     done && \
     node /tmp/docker-plugin-selection.mjs "/tmp/${OPENCLAW_BUNDLED_PLUGIN_DIR}" "$OPENCLAW_EXTENSIONS" \
       > /out/openclaw-selected-plugin-dirs && \
+    node /tmp/docker-plugin-selection.mjs "/tmp/${OPENCLAW_BUNDLED_PLUGIN_DIR}" "${OPENCLAW_EXCLUDE_EXTENSIONS:-}" \
+      --resolve-exclusions "$OPENCLAW_EXTENSIONS" > /out/openclaw-excluded-plugin-dirs && \
     node /tmp/docker-plugin-selection.mjs "/tmp/${OPENCLAW_BUNDLED_PLUGIN_DIR}" "$OPENCLAW_EXTENSIONS" \
       --required-platform-packages > /out/openclaw-required-platform-packages && \
-    node /tmp/docker-plugin-selection.mjs "/tmp/${OPENCLAW_BUNDLED_PLUGIN_DIR}" "$OPENCLAW_EXTENSIONS" \
+    OPENCLAW_EXCLUDE_EXTENSIONS="${OPENCLAW_EXCLUDE_EXTENSIONS:-}" node /tmp/docker-plugin-selection.mjs "/tmp/${OPENCLAW_BUNDLED_PLUGIN_DIR}" "$OPENCLAW_EXTENSIONS" \
       --required-bundled /tmp/package.json > /out/openclaw-workspace-plugin-dirs
 
 # Shared manifest-only inputs. Both installs start without node_modules so pnpm
@@ -101,6 +106,7 @@ COPY --from=workspace-deps /out/examples/ ./examples/
 COPY --from=workspace-deps /out/${OPENCLAW_BUNDLED_PLUGIN_DIR}/ ./${OPENCLAW_BUNDLED_PLUGIN_DIR}/
 COPY --from=workspace-deps /out/openclaw-workspace-plugin-dirs /tmp/openclaw-workspace-plugin-dirs
 COPY --from=workspace-deps /out/openclaw-selected-plugin-dirs /tmp/openclaw-selected-plugin-dirs
+COPY --from=workspace-deps /out/openclaw-excluded-plugin-dirs /tmp/openclaw-excluded-plugin-dirs
 COPY --from=workspace-deps /out/openclaw-required-platform-packages /tmp/openclaw-required-platform-packages
 
 # ── Production dependencies ────────────────────────────────────
@@ -205,6 +211,7 @@ RUN if ! grep -qx 'qa-lab' /tmp/openclaw-selected-plugin-dirs; then \
 # The build overlay also carries the stamped release package.json.
 FROM production-deps AS runtime-assets
 ARG OPENCLAW_BUNDLED_PLUGIN_DIR
+ARG OPENCLAW_PRUNE_SQLITE_VEC
 COPY --from=runtime-build-output /app/ ./
 
 # Prune omitted plugins and build metadata, then link the selected plugins'
@@ -212,7 +219,7 @@ COPY --from=runtime-build-output /app/ ./
 # cleanup so the packaged roots keep them. Keep SDK-native binaries only for
 # selected plugins that explicitly require them.
 RUN node scripts/postinstall-bundled-plugins.mjs && \
-    OPENCLAW_EXTENSIONS="$(cat /tmp/openclaw-selected-plugin-dirs)" OPENCLAW_BUNDLED_PLUGIN_DIR="$OPENCLAW_BUNDLED_PLUGIN_DIR" node scripts/prune-docker-plugin-dist.mjs && \
+    OPENCLAW_EXTENSIONS="$(cat /tmp/openclaw-selected-plugin-dirs)" OPENCLAW_EXCLUDE_EXTENSIONS="$(cat /tmp/openclaw-excluded-plugin-dirs)" OPENCLAW_BUNDLED_PLUGIN_DIR="$OPENCLAW_BUNDLED_PLUGIN_DIR" node scripts/prune-docker-plugin-dist.mjs && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete && \
     if [ -L /app/node_modules/@openclaw/ai ]; then \
       ai_runtime_target="$(readlink -f /app/node_modules/@openclaw/ai)" && \
@@ -230,7 +237,12 @@ RUN node scripts/postinstall-bundled-plugins.mjs && \
       find /app/node_modules/@anthropic-ai -maxdepth 1 -type d \
         -name 'claude-agent-sdk-linux-*' -exec rm -rf {} +; \
     fi && \
-    node --input-type=module -e 'await import("grammy")' && \
+    if [ "${OPENCLAW_PRUNE_SQLITE_VEC:-}" = "1" ] || [ "${OPENCLAW_PRUNE_SQLITE_VEC:-}" = "true" ]; then \
+      rm -rf /app/node_modules/sqlite-vec /app/node_modules/sqlite-vec-* /app/node_modules/.pnpm/sqlite-vec*; \
+    fi && \
+    if ! grep -qx 'telegram' /tmp/openclaw-excluded-plugin-dirs; then \
+      node --input-type=module -e 'await import("grammy")'; \
+    fi && \
     node scripts/check-package-dist-imports.mjs /app && \
     node scripts/docker/copy-bootstrap-scripts.mjs /app/.runtime-bootstrap && \
     mkdir -p /app/.runtime-bootstrap/scripts/docker && \

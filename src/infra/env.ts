@@ -1,6 +1,13 @@
 // Normalizes environment aliases and flag values.
 import { parseBooleanValue } from "../utils/boolean.js";
+import { hydrateEnvSecretsFromFiles } from "./env-secret-files.js";
 import { normalizeFsSafeNativeEnv } from "./fs-safe-env.js";
+export {
+  getEnvBool,
+  getEnvInt,
+  getEnvOrFile,
+  hydrateEnvSecretsFromFiles,
+} from "./env-secret-files.js";
 export { isFastTestRuntimeEnv, isVitestRuntimeEnv } from "./test-runtime-env.js";
 
 const ENV_NORMALIZATION_KEY_GROUPS = [["ZAI_API_KEY", "Z_AI_API_KEY"]] as const;
@@ -40,6 +47,7 @@ export function isTruthyEnvValue(value?: string): boolean {
 
 /** Applies process-wide env normalization before runtime configuration is read. */
 export function normalizeEnv(): void {
+  hydrateEnvSecretsFromFiles(process.env);
   normalizeZaiEnv(process.env);
   normalizeFsSafeNativeEnv(process.env);
 }

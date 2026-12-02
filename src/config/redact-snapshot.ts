@@ -246,16 +246,26 @@ function redactValue(
       result[key] = REDACTED_SENTINEL;
       values.push(value);
     } else if (
-      !context.lookup &&
       !markedNonSensitive &&
       isSensitivePath(path) &&
-      isWholeObjectSensitivePath(path) &&
       value !== null &&
       typeof value === "object" &&
       !Array.isArray(value)
     ) {
-      collectSensitiveStrings(value, values);
-      result[key] = REDACTED_SENTINEL;
+      const objectValue = asNonArrayRecord(value);
+      if (!context.lookup && isWholeObjectSensitivePath(path)) {
+        collectSensitiveStrings(objectValue, values);
+        result[key] = REDACTED_SENTINEL;
+      } else if (isSecretRefShape(objectValue) && !isSensitivePath(`${path}.id`)) {
+        const redacted = { ...objectValue };
+        if (isConcreteSensitiveString(objectValue.id)) {
+          values.push(objectValue.id);
+          redacted.id = REDACTED_SENTINEL;
+        }
+        result[key] = redacted;
+      } else {
+        result[key] = redactValue(value, path, values, fallbackContext);
+      }
     } else if (
       typeof value === "string" &&
       (hasSensitiveUrlHintPath(context.hints, hintPaths) || isSensitiveUrlConfigPath(path))

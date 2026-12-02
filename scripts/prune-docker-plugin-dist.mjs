@@ -296,10 +296,18 @@ export function pruneDockerPluginDist(params = {}) {
   const env = params.env ?? process.env;
   const bundledPluginDir = env.OPENCLAW_BUNDLED_PLUGIN_DIR ?? "extensions";
   const keepPluginIds = parseDockerPluginKeepList(env.OPENCLAW_EXTENSIONS);
+  const explicitExcludeIds = parseDockerPluginKeepList(env.OPENCLAW_EXCLUDE_EXTENSIONS);
+  const overlap = [...explicitExcludeIds].filter((pluginId) => keepPluginIds.has(pluginId));
+  if (overlap.length > 0) {
+    throw new Error(
+      `conflicting OPENCLAW_EXTENSIONS and OPENCLAW_EXCLUDE_EXTENSIONS plugin ids: ${overlap.toSorted().join(", ")}`,
+    );
+  }
   const excludedPluginIds = collectRootPackageExcludedExtensionDirs({ cwd: repoRoot });
-  const omittedPluginIds = new Set(
-    [...excludedPluginIds].filter((pluginId) => !keepPluginIds.has(pluginId)),
-  );
+  const omittedPluginIds = new Set([
+    ...[...excludedPluginIds].filter((pluginId) => !keepPluginIds.has(pluginId)),
+    ...explicitExcludeIds,
+  ]);
   const removed = [];
 
   // The removals below recurse into dist/ and dist-runtime/ plugin trees;
