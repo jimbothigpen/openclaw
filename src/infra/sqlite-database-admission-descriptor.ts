@@ -81,7 +81,7 @@ export function createSqliteDatabaseDescriptorOwner(
   ): Promise<DatabasePathIdentity | undefined> {
     if (
       params.location.startsWith("anchorless://") ||
-      (isAnchorlessIdentityMode() && !fs.existsSync(params.location))
+      (isAnchorlessIdentityMode() && !params.create && !fs.existsSync(params.location))
     ) {
       const record = state.registry.retainVirtualLocation(params.location);
       seals.markLoaded(record);
@@ -440,7 +440,7 @@ export function createSqliteDatabaseDescriptorOwner(
   ): string | undefined {
     if (
       location.startsWith("anchorless://") ||
-      (isAnchorlessIdentityMode() && !fs.existsSync(location))
+      (isAnchorlessIdentityMode() && !options.create && !fs.existsSync(location))
     ) {
       const record = state.registry.retainVirtualLocation(location);
       seals.markLoaded(record);
