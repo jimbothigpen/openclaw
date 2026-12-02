@@ -1,8 +1,27 @@
+import { createHash } from "node:crypto";
 import { fstatSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { isTruthyEnvValue } from "./env.js";
 import { hasErrnoCode } from "./errno.js";
 import { normalizeWindowsPathPreservingCase } from "./path-guards.js";
+
+const ANCHORLESS_DEV_PREFIX = "file:0:";
+
+function isAnchorlessIdentityMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isTruthyEnvValue(env.OPENCLAW_DB_ANCHORLESS);
+}
+
+function buildAnchorlessDatabaseIdentity(canonicalPath: string): DatabasePathIdentity {
+  const digest = createHash("sha256").update(canonicalPath).digest();
+  // Positive 63-bit deterministic synthetic inode with dev=0 (never collides with real POSIX st_dev).
+  const ino = digest.readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn || 1n;
+  return {
+    key: `${ANCHORLESS_DEV_PREFIX}${ino.toString()}`,
+    canonicalPath,
+    birthtime: "0",
+  };
+}
 
 export type DatabaseFileIdentity = Readonly<{
   key: string;
@@ -136,6 +155,9 @@ export function inspectDatabasePathIdentitySync(
     return existingIdentity(file, statSync(canonicalPath, { bigint: true }), canonicalPath);
   }
   const canonicalPath = resolveDatabasePathKey(resolvedPath);
+  if (isAnchorlessIdentityMode()) {
+    return buildAnchorlessDatabaseIdentity(canonicalPath);
+  }
   return { key: `path:${canonicalPath}`, canonicalPath };
 }
 
@@ -195,6 +217,9 @@ export async function inspectDatabasePathIdentity(
   }
   // Resolve the existing ancestor before a first open so directory aliases share admission.
   const canonicalPath = await resolveDatabasePathKeyAsync(databasePath);
+  if (isAnchorlessIdentityMode()) {
+    return buildAnchorlessDatabaseIdentity(canonicalPath);
+  }
   return { key: `path:${canonicalPath}`, canonicalPath };
 }
 
@@ -215,6 +240,13 @@ export function assertDatabasePathIdentity(
   databasePath: string,
   expected: DatabasePathIdentity,
 ): void {
+  if (expected.key.startsWith(ANCHORLESS_DEV_PREFIX) && isAnchorlessIdentityMode()) {
+    const current = readDatabasePathIdentitySync(databasePath);
+    if (current.key !== expected.key) {
+      throw new Error(`SQLite database path identity changed: ${databasePath}`);
+    }
+    return;
+  }
   if (expected.key.startsWith("file:")) {
     assertExistingDatabaseIdentity(databasePath, expected.key, expected.birthtime);
   } else if (readDatabasePathIdentitySync(databasePath).key !== expected.key) {
@@ -227,6 +259,13 @@ export async function assertDatabasePathIdentityAsync(
   databasePath: string,
   expected: DatabasePathIdentity,
 ): Promise<void> {
+  if (expected.key.startsWith(ANCHORLESS_DEV_PREFIX) && isAnchorlessIdentityMode()) {
+    const current = await readDatabasePathIdentity(databasePath);
+    if (current.key !== expected.key) {
+      throw new Error(`SQLite database path identity changed: ${databasePath}`);
+    }
+    return;
+  }
   if (expected.key.startsWith("file:")) {
     assertDatabaseFileIdentity(await stat(databasePath, { bigint: true }), expected);
   } else if ((await readDatabasePathIdentity(databasePath)).key !== expected.key) {
@@ -239,6 +278,13 @@ export function assertExistingDatabaseIdentity(
   expected: string,
   expectedBirthtime?: string,
 ): void {
+  if (expected.startsWith(ANCHORLESS_DEV_PREFIX) && isAnchorlessIdentityMode()) {
+    const current = readDatabasePathIdentitySync(databasePath);
+    if (current.key !== expected) {
+      throw new Error("SQLite database file identity changed before existing-only open");
+    }
+    return;
+  }
   assertDatabaseFileIdentity(statSync(databasePath, { bigint: true }), {
     key: expected,
     birthtime: expectedBirthtime,

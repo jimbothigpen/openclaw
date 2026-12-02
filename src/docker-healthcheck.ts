@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { parseGatewayPortEnvValue, resolveGatewayPort } from "./config/paths.js";
+import { hydrateEnvSecretsFromFiles } from "./infra/env-secret-files.js";
 import { readActiveGatewayLockPort } from "./infra/gateway-lock.js";
 import { isMainModule } from "./infra/is-main.js";
 
@@ -27,6 +28,7 @@ async function probeHttp(port: number): Promise<boolean> {
 
 export async function probeDockerGatewayHealth(): Promise<boolean> {
   try {
+    hydrateEnvSecretsFromFiles();
     const knownPort = await readLiveOrEnvPort();
     if (knownPort !== null) {
       try {

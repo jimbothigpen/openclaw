@@ -92,7 +92,9 @@ export function resolveRedisRuntimeConfig(
 
   if (sentinels.length > 0) {
     const masterName =
-      getEnvOrFile("OPENCLAW_REDIS_SENTINEL_MASTER", env)?.trim() || DEFAULT_SENTINEL_MASTER;
+      getEnvOrFile("OPENCLAW_REDIS_SENTINEL_MASTER", env)?.trim() ||
+      getEnvOrFile("OPENCLAW_REDIS_MASTER_NAME", env)?.trim() ||
+      DEFAULT_SENTINEL_MASTER;
     const sentinelUsername =
       getEnvOrFile("OPENCLAW_REDIS_SENTINEL_USERNAME", env)?.trim() || undefined;
     const sentinelPassword =
@@ -127,13 +129,13 @@ export function resolveRedisRuntimeConfig(
 export function buildIoRedisOptions(config: RedisRuntimeConfig): Record<string, unknown> {
   const base: Record<string, unknown> = {
     db: config.db,
+    enableReadyCheck: false,
     ...(config.username ? { username: config.username } : {}),
     ...(config.password ? { password: config.password } : {}),
     ...(config.tls ? { tls: {} } : {}),
     connectTimeout: Math.max(2_000, config.commandTimeoutMs),
     commandTimeout: config.commandTimeoutMs,
     maxRetriesPerRequest: 1,
-    enableReadyCheck: true,
     lazyConnect: false,
     retryStrategy: (times: number) => Math.min(times * 250, 5_000),
   };
