@@ -1,5 +1,9 @@
-/** Public cron store load/save API backed entirely by shared SQLite state. */
 import { pruneMapToMaxSize } from "../infra/map-size.js";
+/** Public cron store load/save API backed entirely by shared SQLite state. */
+import {
+  createRedisCronInvalidationBridge,
+  type CronStoreInvalidationBridge,
+} from "../infra/redis/cron-invalidation.js";
 import type { EngineConnection } from "../infra/sql-connection.js";
 import { deferSqlitePostCommitPublication } from "../infra/sqlite-post-commit.js";
 import type { SqliteWorkerStore } from "../infra/sqlite-worker-store.js";
@@ -64,6 +68,44 @@ const STALE_CRON_STORE_REVISION = -1;
 const cronStoreRevisions = new Map<string, number>();
 const cronMutationListeners = new Map<string, Set<() => void>>();
 let nextCronStoreRevision = 0;
+let cronInvalidationBridge: CronStoreInvalidationBridge | undefined;
+
+export function registerCronStoreInvalidationBridge(
+  bridge: CronStoreInvalidationBridge | undefined,
+): () => void {
+  const previous = cronInvalidationBridge;
+  cronInvalidationBridge = bridge;
+  return () => {
+    if (cronInvalidationBridge === bridge) {
+      cronInvalidationBridge = previous;
+    }
+  };
+}
+
+/** Starts Redis Pub/Sub cron store invalidation if Redis is configured. */
+export function startRedisCronStoreInvalidationBridge(): () => void {
+  if (cronInvalidationBridge) {
+    return () => {};
+  }
+  const bridge = createRedisCronInvalidationBridge({
+    onRemoteInvalidation: ({ storeKey, kind }) => {
+      noteCronJobsStoreCommit(storeKey);
+      if (kind === "mutation" && storeKey) {
+        for (const listener of cronMutationListeners.get(storeKey) ?? []) {
+          listener();
+        }
+      }
+    },
+  });
+  if (!bridge) {
+    return () => {};
+  }
+  const unregister = registerCronStoreInvalidationBridge(bridge);
+  return () => {
+    unregister();
+    bridge.close();
+  };
+}
 
 /** Reads the process-local committed revision for one canonical SQLite partition. */
 export function getCronJobsStoreRevision(storePath: string): number {
@@ -108,6 +150,7 @@ export function publishCronJobsStoreMutation(storePath: string, db?: EngineConne
   const storeKey = storePath;
   const publish = () => {
     noteCronJobsStoreCommit(storeKey);
+    cronInvalidationBridge?.publish({ storeKey, kind: "mutation" });
     for (const listener of cronMutationListeners.get(storeKey) ?? []) {
       listener();
     }
@@ -229,6 +272,7 @@ type CronStoreCommit<Value> = {
 function publishCronStoreSaveRevision(storeKey: string, observedRevision: number): number {
   const unchanged = getCronJobsStoreRevision(storeKey) === observedRevision;
   noteCronJobsStoreCommit(storeKey);
+  cronInvalidationBridge?.publish({ storeKey, kind: "commit" });
   // A host write across worker admission leaves the returned snapshot conservatively stale.
   return unchanged ? nextCronStoreRevision : STALE_CRON_STORE_REVISION;
 }

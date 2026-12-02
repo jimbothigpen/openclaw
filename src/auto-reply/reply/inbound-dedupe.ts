@@ -3,6 +3,7 @@ import {
   normalizeOptionalString,
 } from "@openclaw/normalization-core/string-coerce";
 import { resolveGlobalDedupeCache } from "../../infra/dedupe.js";
+import { claimRedisDedupeKey, releaseRedisDedupeKey } from "../../infra/redis/rate-limit.js";
 import { channelRouteDedupeKey } from "../../plugin-sdk/channel-route.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -105,6 +106,42 @@ export function claimInboundDedupe(
       }
       // Expiry may have admitted a newer attempt; release only this claim's entry.
       inboundDedupeCache.delete(key, owner);
+    },
+  };
+}
+
+/**
+ * Distributed fail-open variant of {@link claimInboundDedupe}.
+ * Coordinates inbound message deduplication across replicas via Redis `SET NX PX` when configured.
+ */
+export async function claimInboundDedupeAsync(
+  ctx: MsgContext,
+  opts?: { reclaimPendingInput?: () => boolean },
+): Promise<InboundDedupeClaimResult> {
+  const local = claimInboundDedupe(ctx, opts);
+  if (local.status !== "claimed") {
+    return local;
+  }
+  const key = buildInboundDedupeKey(ctx);
+  if (!key) {
+    return local;
+  }
+  const redisStatus = await claimRedisDedupeKey({
+    key: `inbound:${key}`,
+    ttlMs: DEFAULT_INBOUND_DEDUPE_TTL_MS,
+  });
+  if (redisStatus === "duplicate") {
+    local.release();
+    return { status: "duplicate" };
+  }
+  return {
+    status: "claimed",
+    commit: local.commit,
+    release: () => {
+      local.release();
+      if (redisStatus === "claimed") {
+        void releaseRedisDedupeKey({ key: `inbound:${key}` });
+      }
     },
   };
 }

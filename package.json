@@ -2504,6 +2504,7 @@
     "iconv-lite": "0.7.3",
     "ignore": "7.0.14",
     "import-meta-resolve": "4.2.0",
+    "ioredis": "^6.1.0",
     "jiti": "2.7.0",
     "json5": "2.2.3",
     "jszip": "3.10.2",
