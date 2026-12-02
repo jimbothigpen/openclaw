@@ -56,6 +56,7 @@ import {
   CLI_DEFAULT_OPERATOR_SCOPES,
   authorizeOperatorScopesForMethod,
 } from "./method-scopes.js";
+import { authorizeOidcGatewayRequest } from "./oidc/http.js";
 import { hasCurrentGatewayOperatorAccess } from "./operator-access-policy.js";
 import { resolveBrowserOriginPolicy } from "./origin-check.js";
 import { withSerializedCredentialFallbackAttempt } from "./rate-limit-attempt-serialization.js";
@@ -264,6 +265,12 @@ async function checkHttpOperatorCredentials(
           await recordSharedSecretFailure();
           await recordCredentialFailure(AUTH_RATE_LIMIT_SCOPE_DEVICE_TOKEN);
         }
+      }
+    }
+    if (!resolvedAuthResult.ok && authResult.reason !== PROXY_ATTRIBUTION_REQUIRED_REASON) {
+      const oidcAuth = await authorizeOidcGatewayRequest(params.req);
+      if (oidcAuth?.ok) {
+        resolvedAuthResult = { ok: true, method: "oidc", user: oidcAuth.user };
       }
     }
     return {
