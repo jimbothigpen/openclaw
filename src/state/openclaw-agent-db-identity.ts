@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
-import { isVirtualEngineAnchor } from "../infra/database-engine/anchorless.js";
+import {
+  getVirtualAnchorPath,
+  isVirtualEngineAnchor,
+} from "../infra/database-engine/anchorless.js";
 import { hasErrnoCode } from "../infra/errno.js";
 import { sqlPublicationAnchor, type EngineConnection } from "../infra/sql-connection.js";
 import { getSqliteDatabaseAdmissionIdentityForPath } from "../infra/sqlite-database-admission.js";
@@ -40,7 +43,7 @@ export function registerOpenClawAgentDatabaseIdentity(
   ownerDatabasePath?: string,
 ): void {
   const anchor = sqlPublicationAnchor(db);
-  const filename = normalizeDatabasePath(anchor.location() ?? "");
+  const filename = normalizeDatabasePath(getVirtualAnchorPath(anchor) ?? anchor.location() ?? "");
   const admitted = filename ? getSqliteDatabaseAdmissionIdentityForPath(filename) : undefined;
   const file = admitted
     ? { ...admitted, canonicalPath: resolveDatabasePathKey(filename) }
@@ -82,6 +85,9 @@ function currentConnectionIdentity(database: AgentDatabaseOwner) {
     return undefined;
   }
   const identity = readOpenClawAgentDatabaseIdentity(database);
+  if (isVirtualEngineAnchor(anchor)) {
+    return identity;
+  }
   return normalizeDatabasePath(anchor.location() ?? "") === identity.filename
     ? identity
     : undefined;

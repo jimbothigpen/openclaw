@@ -192,7 +192,7 @@ export function openOpenClawAgentDatabaseReadOnly(
   let db: DatabaseSync;
   try {
     if (engineInput?.anchorless) {
-      db = createVirtualEngineAnchor(`agent:${agentId}`);
+      db = createVirtualEngineAnchor(`agent:${agentId}`, pathname);
       bindSqliteDatabaseAdmission(db, db.location() ?? undefined);
     } else {
       db = engineInput

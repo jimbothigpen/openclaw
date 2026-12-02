@@ -328,7 +328,7 @@ function* openOpenClawAgentDatabaseSteps(
     // Ordinary agent state also works with SQLite builds that omit extensions.
     // Trusted borrowers may enable them only when both the runtime and permissions allow it.
     const db = anchorless
-      ? createVirtualEngineAnchor(`agent:${agentId}`)
+      ? createVirtualEngineAnchor(`agent:${agentId}`, pathname)
       : openNodeSqliteDatabase(
           repairAdmission?.expectedIdentity ? resolveExistingSqliteFileUri(pathname) : pathname,
           { allowExtension, timeout: engineInput ? undefined : OPENCLAW_SQLITE_BUSY_TIMEOUT_MS },

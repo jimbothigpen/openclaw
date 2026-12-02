@@ -23,6 +23,11 @@ const virtualIdentities = resolveGlobalSingleton(
   () => new WeakMap<object, VirtualAnchorIdentity>(),
 );
 
+const virtualPaths = resolveGlobalSingleton(
+  Symbol.for("openclaw.virtualAnchorPaths"),
+  () => new WeakMap<object, string>(),
+);
+
 /** True when a location string identifies an in-memory anchorless PostgreSQL store. */
 export function isAnchorlessLocation(location: string): boolean {
   return location.startsWith(ANCHORLESS_LOCATION_PREFIX);
@@ -57,11 +62,18 @@ export function setVirtualAnchorIdentity(anchor: object, identity: VirtualAnchor
   virtualIdentities.set(anchor, Object.freeze({ ...identity }));
 }
 
+export function getVirtualAnchorPath(anchor: unknown): string | undefined {
+  if (typeof anchor !== "object" || anchor === null) {
+    return undefined;
+  }
+  return virtualPaths.get(anchor);
+}
+
 /**
  * Creates a lightweight virtual DatabaseSync-shaped anchor for anchorless PostgreSQL stores.
  * Never opens or touches any SQLite file on disk while preserving WeakMap admission & lifecycle semantics.
  */
-export function createVirtualEngineAnchor(storeKey: string): DatabaseSync {
+export function createVirtualEngineAnchor(storeKey: string, virtualPath?: string): DatabaseSync {
   const normalizedKey = storeKey.trim();
   if (!normalizedKey) {
     throw new Error("Virtual engine anchor requires a non-empty storeKey");
@@ -89,6 +101,9 @@ export function createVirtualEngineAnchor(storeKey: string): DatabaseSync {
     prepare: () => unsupported("prepare"),
     exec: () => unsupported("exec"),
   };
+  if (virtualPath) {
+    virtualPaths.set(handle, virtualPath);
+  }
   return handle as unknown as DatabaseSync;
 }
 
