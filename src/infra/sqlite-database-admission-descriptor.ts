@@ -22,6 +22,7 @@ import { createSqliteLifecycleAggregateError } from "./sqlite-lifecycle-errors.j
 import {
   assertDatabaseFileIdentity,
   inspectDatabasePathIdentity,
+  isAnchorlessIdentityMode,
   readDatabaseIdentityBirthtime,
   type DatabaseFileIdentity,
   type DatabasePathIdentity,
@@ -319,7 +320,7 @@ export function createSqliteDatabaseDescriptorOwner(
   function pathAdmission(location: string, observedIdentity?: string): Admission | undefined {
     if (
       location.startsWith("anchorless://") ||
-      (process.env.OPENCLAW_DB_ANCHORLESS === "1" && !fs.existsSync(location))
+      (isAnchorlessIdentityMode() && !fs.existsSync(location))
     ) {
       const record = state.registry.retainVirtualLocation(location);
       seals.markLoaded(record);
@@ -419,7 +420,7 @@ export function createSqliteDatabaseDescriptorOwner(
   ): string | undefined {
     if (
       location.startsWith("anchorless://") ||
-      (process.env.OPENCLAW_DB_ANCHORLESS === "1" && !fs.existsSync(location))
+      (isAnchorlessIdentityMode() && !fs.existsSync(location))
     ) {
       const record = state.registry.retainVirtualLocation(location);
       seals.markLoaded(record);

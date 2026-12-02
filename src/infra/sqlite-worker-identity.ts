@@ -2,17 +2,21 @@ import { createHash } from "node:crypto";
 import { fstatSync, readdirSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import path from "node:path";
+import { getDatabaseEngineSelection } from "./database-engine/context.js";
 import { isTruthyEnvValue } from "./env.js";
 import { hasErrnoCode } from "./errno.js";
 import { normalizeWindowsPathPreservingCase } from "./path-guards.js";
 
 const ANCHORLESS_DEV_PREFIX = "file:0:";
 
-function isAnchorlessIdentityMode(env: NodeJS.ProcessEnv = process.env): boolean {
-  return isTruthyEnvValue(env.OPENCLAW_DB_ANCHORLESS);
+export function isAnchorlessIdentityMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    getDatabaseEngineSelection()?.postgres?.anchorless === true ||
+    isTruthyEnvValue(env.OPENCLAW_DB_ANCHORLESS)
+  );
 }
 
-function buildAnchorlessDatabaseIdentity(canonicalPath: string): DatabasePathIdentity {
+export function buildAnchorlessDatabaseIdentity(canonicalPath: string): DatabasePathIdentity {
   const digest = createHash("sha256").update(canonicalPath).digest();
   // Positive 63-bit deterministic synthetic inode with dev=0 (never collides with real POSIX st_dev).
   const ino = digest.readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn || 1n;

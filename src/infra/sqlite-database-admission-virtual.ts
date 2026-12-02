@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { Admission } from "./sqlite-database-admission-record.js";
 import { SQLITE_DATABASE_GENERATION_LENGTH } from "./sqlite-database-generation.js";
-import { normalizeDatabasePath } from "./sqlite-worker-identity.js";
+import {
+  buildAnchorlessDatabaseIdentity,
+  normalizeDatabasePath,
+} from "./sqlite-worker-identity.js";
 
 export function resolveAdmissionLocationKey(location: string): string {
   return location.startsWith("anchorless://")
@@ -11,9 +14,10 @@ export function resolveAdmissionLocationKey(location: string): string {
 }
 
 function createVirtualAdmissionRecord(location: string): Admission {
+  const physical = buildAnchorlessDatabaseIdentity(location);
   return {
     identity: location,
-    physicalIdentity: { key: location, birthtime: "0" },
+    physicalIdentity: { key: physical.key, birthtime: physical.birthtime },
     location,
     descriptor: -1,
     descriptorOwner: 0,
