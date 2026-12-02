@@ -1,3 +1,4 @@
+import { renderGatewayClusterPrometheusMetrics } from "../gateway/cluster/metrics.js";
 import { getGatewayProcessInstanceId } from "../gateway/process-instance.js";
 import {
   emitTrustedDiagnosticEventWithPrivateData,
@@ -46,6 +47,10 @@ export function createPluginServiceDiagnostics(
         processInstanceId: getGatewayProcessInstanceId(),
         ...(buildId ? { buildId } : {}),
       };
+    },
+    getClusterPrometheusMetrics: () => {
+      lease.assertActive("cluster prometheus metrics");
+      return renderGatewayClusterPrometheusMetrics();
     },
     emit: (event, privateData) => {
       lease.assertActive("internal diagnostic emitter");

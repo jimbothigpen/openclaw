@@ -29,10 +29,12 @@ import {
   type PublicExporterHealthUpdate,
 } from "./service-exporter-health.js";
 import {
+  boundOtelProviderShutdown,
   errorCategory,
   findOtlpExporterError,
   formatError,
   readErrorCode,
+  resolveOtelHeadersWithFile,
   resolveOtelHttpAgentOptions,
   resolveSignalOtelUrl,
 } from "./service-exporter.js";
@@ -171,9 +173,9 @@ export function createDiagnosticsOtelService(): OpenClawPluginService {
       current.unregisterOwnedSdkRuntime,
     );
     const providerFailures = await settle(
-      () => current.logProvider?.shutdown(),
-      () => current.traceProvider?.shutdown(),
-      () => current.meterProvider?.shutdown(),
+      () => boundOtelProviderShutdown(() => current.logProvider?.shutdown()),
+      () => boundOtelProviderShutdown(() => current.traceProvider?.shutdown()),
+      () => boundOtelProviderShutdown(() => current.meterProvider?.shutdown()),
     );
     failures.push(...providerFailures);
     if (!options?.preserveExporterRoutes) {
@@ -334,7 +336,7 @@ export function createDiagnosticsOtelService(): OpenClawPluginService {
       const endpoint = hasOwnedOtlpSignal
         ? normalizeOptionalString(otel.endpoint ?? sharedEnvEndpoint)
         : undefined;
-      const headers = otel.headers ?? undefined;
+      const headers = resolveOtelHeadersWithFile(otel.headers);
       const serviceName =
         otel.serviceName?.trim() || process.env.OTEL_SERVICE_NAME || DEFAULT_SERVICE_NAME;
       const sampleRate = asFiniteNumberInRange(otel.sampleRate, { min: 0, max: 1 });

@@ -117,7 +117,10 @@ export function getOrStartGatewayClusterRuntime(
   if (!redis) {
     return undefined;
   }
-  clusterState.runtime = createGatewayClusterRuntime({ redis });
+  clusterState.runtime = createGatewayClusterRuntime({
+    redis,
+    replicaId: resolveClusterReplicaId(env),
+  });
   return clusterState.runtime;
 }
 

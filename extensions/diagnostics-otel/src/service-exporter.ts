@@ -17,6 +17,90 @@ const SIGNAL_QUALIFIED_OTLP_PATH_PATTERN = /\/v1\/(traces|metrics|logs)$/iu;
 const OTEL_EXPORTER_OTLP_CERTIFICATE_ENV = "OTEL_EXPORTER_OTLP_CERTIFICATE";
 const OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE_ENV = "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE";
 const OTEL_EXPORTER_OTLP_CLIENT_KEY_ENV = "OTEL_EXPORTER_OTLP_CLIENT_KEY";
+const DEFAULT_OTEL_SHUTDOWN_TIMEOUT_MS = 5_000;
+
+function parseOtlpHeaderSpec(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const eq = trimmed.indexOf("=");
+    if (eq <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, eq).trim();
+    const value = trimmed.slice(eq + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(value);
+      } catch {
+        out[key] = value;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolves OTLP auth headers with `OTEL_EXPORTER_OTLP_HEADERS_FILE` support.
+ * Fails open (returns configured headers) when an optional header secret file is missing.
+ */
+export function resolveOtelHeadersWithFile(
+  configuredHeaders: Record<string, string> | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Record<string, string> | undefined {
+  const merged: Record<string, string> = {};
+  const filePath = readNonBlankString(env.OTEL_EXPORTER_OTLP_HEADERS_FILE);
+  if (filePath) {
+    try {
+      const raw = readFileSync(nodePath.resolve(process.cwd(), filePath), "utf8").trim();
+      Object.assign(merged, parseOtlpHeaderSpec(raw));
+    } catch {
+      // Optional OTel header file fails open so telemetry never blocks Gateway startup.
+    }
+  } else {
+    const inlineEnv = readNonBlankString(env.OTEL_EXPORTER_OTLP_HEADERS);
+    if (inlineEnv) {
+      Object.assign(merged, parseOtlpHeaderSpec(inlineEnv));
+    }
+  }
+  if (configuredHeaders) {
+    Object.assign(merged, configuredHeaders);
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+/**
+ * Bounds OTLP provider shutdown so an unreachable or slow collector cannot stall
+ * Gateway shutdown or hot-reload beyond `OTEL_EXPORTER_OTLP_SHUTDOWN_TIMEOUT_MS`.
+ */
+export async function boundOtelProviderShutdown(
+  shutdown: (() => Promise<void> | void) | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  if (!shutdown) {
+    return;
+  }
+  const parsed = Number.parseInt(env.OTEL_EXPORTER_OTLP_SHUTDOWN_TIMEOUT_MS?.trim() ?? "", 10);
+  const timeoutMs =
+    Number.isFinite(parsed) && parsed >= 100 ? parsed : DEFAULT_OTEL_SHUTDOWN_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      Promise.resolve().then(() => shutdown()),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 function appendOrReplaceSignalPath(value: string, path: string): string {
   const base = value.replace(/\/+$/u, "");

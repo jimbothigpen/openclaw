@@ -463,6 +463,8 @@ export type OpenClawPluginServiceContext = {
     onPluginMetrics?: (listener: import("./plugin-metrics.js").PluginMetricsListener) => () => void;
     /** Identity of the hosting process, available only while this service is active. */
     getRuntimeIdentity?: () => { processInstanceId: string; buildId?: string };
+    /** Prometheus exposition text for active-active cluster replica/lease/Redis health. */
+    getClusterPrometheusMetrics?: () => string;
     /** Current owner-projected work; undefined while the Gateway projection is unavailable. */
     onGatewayWorkMetrics?: (
       listener: (

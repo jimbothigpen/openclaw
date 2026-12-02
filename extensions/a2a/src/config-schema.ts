@@ -9,11 +9,16 @@ const a2aHttpUrlSchema = z
 
 const a2aPeerConfigSchema = z
   .object({
-    token: z.string().min(1),
+    token: z.string().min(1).optional(),
+    tokenFile: z.string().min(1).optional(),
     url: a2aHttpUrlSchema.optional(),
     outboundToken: z.string().min(1).optional(),
+    outboundTokenFile: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine((peer) => Boolean(peer.token || peer.tokenFile), {
+    message: "A2A peer requires either token or tokenFile",
+  });
 
 const a2aChannelConfigSchema = z
   .object({
