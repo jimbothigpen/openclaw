@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  createVirtualEngineAnchor,
   openEngineStore,
   withEngineStoreAdmission,
   type DatabaseEngineInput,
@@ -42,12 +43,17 @@ function chmodIfExists(file: string): void {
 }
 
 export function openTeamReportsConnection(dbPath: string, input?: DatabaseEngineInput) {
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.dirname(dbPath), 0o700);
-  if (!fs.existsSync(dbPath)) {
-    fs.closeSync(fs.openSync(dbPath, "a", 0o600));
+  const anchorless = input?.anchorless === true;
+  if (!anchorless) {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
+    fs.chmodSync(path.dirname(dbPath), 0o700);
+    if (!fs.existsSync(dbPath)) {
+      fs.closeSync(fs.openSync(dbPath, "a", 0o600));
+    }
   }
-  const anchor = openNodeSqliteDatabase(dbPath);
+  const anchor = anchorless
+    ? createVirtualEngineAnchor("team-reports")
+    : openNodeSqliteDatabase(dbPath);
   let selected: EngineConnection | undefined;
   let maintenance: ReturnType<typeof configureSqliteConnectionPragmas> | undefined;
   const close = () => {
@@ -64,10 +70,13 @@ export function openTeamReportsConnection(dbPath: string, input?: DatabaseEngine
     }
   };
   try {
-    enableNodeSqliteKyselyStatementCache(anchor);
+    if (!anchorless) {
+      enableNodeSqliteKyselyStatementCache(anchor);
+    }
     selected = withEngineStoreAdmission(() =>
       openEngineStore({
         anchor,
+        storeKey: "team-reports",
         input,
         schema: teamReportsEngineSchema,
         admitPostgres: (db, fresh) => {

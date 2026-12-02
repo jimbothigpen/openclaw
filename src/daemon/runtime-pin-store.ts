@@ -3,6 +3,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveStateDir } from "../config/paths.js";
 import { openRootFileSync } from "../infra/boundary-file-read.js";
+import { isStatelessContainerMode } from "../infra/database-engine/anchorless.js";
 import { getDatabaseEngineInput } from "../infra/database-engine/context.js";
 import type { DatabaseEngineId } from "../infra/database-engine/types.js";
 import { hasErrnoCode } from "../infra/errno.js";
@@ -311,6 +312,9 @@ function pendingUnshippedRuntimePinMigration(
 ): false | string | undefined {
   if (stateEngine !== "postgres") {
     return false;
+  }
+  if (isStatelessContainerMode(env) || getDatabaseEngineInput("state")?.anchorless) {
+    return undefined;
   }
   const pathname = resolveDaemonRuntimePinStorePath(env);
   if (!unshippedMigrations.has(pathname)) {

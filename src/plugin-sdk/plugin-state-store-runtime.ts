@@ -12,3 +12,5 @@ export {
   createPluginStateKeyedStoreV2,
   createPluginStateSyncKeyedStore,
 } from "../plugin-state/plugin-state-store.js";
+export { isStatelessContainerMode } from "../infra/database-engine/anchorless.js";
+export { getDatabaseEngineInput } from "../infra/database-engine/context.js";

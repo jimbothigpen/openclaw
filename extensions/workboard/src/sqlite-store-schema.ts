@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  createVirtualEngineAnchor,
   openEngineStore,
   withEngineStoreAdmission,
   type EngineConnection,
@@ -98,8 +99,11 @@ export function createWorkboardDatabase(
   db: WorkboardSqlConnection;
   close: () => void;
 } {
-  prepareWorkboardDatabasePath(dbPath);
-  const db = openNodeSqliteDatabase(dbPath);
+  const anchorless = postgresInput?.anchorless === true;
+  if (!anchorless) {
+    prepareWorkboardDatabasePath(dbPath);
+  }
+  const db = anchorless ? createVirtualEngineAnchor("workboard") : openNodeSqliteDatabase(dbPath);
   let selected: EngineConnection | undefined;
   let maintenance: ReturnType<typeof configureSqliteConnectionPragmas> | undefined;
   let maintenanceClosed = false;
@@ -122,9 +126,13 @@ export function createWorkboardDatabase(
     selected = withEngineStoreAdmission(() =>
       openEngineStore({
         anchor: db,
+        storeKey: "workboard",
         schema: workboardEngineSchema,
         input: postgresInput,
         inspectSqlite: () => {
+          if (anchorless) {
+            return { hasEngineAnchor: false, hasExistingData: false };
+          }
           admitSqliteSchema(db);
           const facts = getAdmittedSqliteSchemaFacts(db);
           if (!facts) {
@@ -153,7 +161,9 @@ export function createWorkboardDatabase(
         openSqlite: () => ensureWorkboardSchema(db),
       }),
     );
-    hardenWorkboardDatabaseFiles(dbPath);
+    if (!anchorless) {
+      hardenWorkboardDatabaseFiles(dbPath);
+    }
     return { db: selected, close };
   } catch (error) {
     if (!retainClose) {

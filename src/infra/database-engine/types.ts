@@ -10,6 +10,8 @@ export type DatabaseEngineInput =
       serverRecoveryCaptures?: true;
       /** database.postgres.ownership installation: Gateway state ownership is held in PostgreSQL. */
       ownership?: "installation";
+      /** Resolve store identities from PostgreSQL catalog with zero SQLite anchor files on disk. */
+      anchorless?: true;
     }>
   | undefined;
 export type DatabaseEngineId = "sqlite" | "postgres";

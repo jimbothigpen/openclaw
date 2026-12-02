@@ -2,6 +2,10 @@ import path from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { resolveStateDir } from "../config/paths.js";
 import { assertEngineStoreExecutionAllowed } from "../infra/database-engine/admission-scope.js";
+import {
+  createVirtualEngineAnchor,
+  isVirtualEngineAnchor,
+} from "../infra/database-engine/anchorless.js";
 import { isGatewayExternallySupervised } from "../infra/gateway-supervision.js";
 import { enableNodeSqliteKyselyStatementCache } from "../infra/kysely-sync.js";
 import {
@@ -16,6 +20,7 @@ import {
   type EngineConnection,
 } from "../infra/sql-connection.js";
 import {
+  bindSqliteDatabaseAdmission,
   readSqliteDatabaseIntegrityVerification,
   readSqliteDatabaseCleanCloseRefusal,
 } from "../infra/sqlite-database-admission.js";
@@ -314,29 +319,37 @@ function* openOpenClawAgentDatabaseSteps(
         throw new SqliteWorkerOpenRefusedError(error);
       }
     }
-    if (!repairAdmission?.expectedIdentity) {
+    const anchorless = engineInput?.anchorless === true;
+    if (!anchorless && !repairAdmission?.expectedIdentity) {
       ensureOpenClawAgentDatabasePermissions(pathname, databaseOptions);
       prepareSqliteDatabaseDirectory(pathname);
     }
     closeIdleOpenClawAgentDatabaseReadOnly(pathname);
     // Ordinary agent state also works with SQLite builds that omit extensions.
     // Trusted borrowers may enable them only when both the runtime and permissions allow it.
-    const db = openNodeSqliteDatabase(
-      repairAdmission?.expectedIdentity ? resolveExistingSqliteFileUri(pathname) : pathname,
-      { allowExtension, timeout: engineInput ? undefined : OPENCLAW_SQLITE_BUSY_TIMEOUT_MS },
-    );
+    const db = anchorless
+      ? createVirtualEngineAnchor(`agent:${agentId}`)
+      : openNodeSqliteDatabase(
+          repairAdmission?.expectedIdentity ? resolveExistingSqliteFileUri(pathname) : pathname,
+          { allowExtension, timeout: engineInput ? undefined : OPENCLAW_SQLITE_BUSY_TIMEOUT_MS },
+        );
+    if (anchorless) {
+      bindSqliteDatabaseAdmission(db, db.location() ?? undefined);
+    }
     openedDb = db;
     let selected: EngineConnection = db;
     registerOpenClawAgentDatabaseIdentity(db, resolveOpenClawStateSqlitePath(leaseEnvironment));
     assertCurrent({ db, path: pathname });
-    if (repairAdmission?.expectedIdentity) {
+    if (!anchorless && repairAdmission?.expectedIdentity) {
       ensureOpenClawAgentDatabasePermissions(pathname, databaseOptions);
     }
-    db.enableLoadExtension(false);
-    enableNodeSqliteKyselyStatementCache(db);
-    if (preparedLease) {
-      // Worker TEMP policy precedes schema/session caches and any exposed connection.
-      db.exec("PRAGMA temp_store = FILE");
+    if (!isVirtualEngineAnchor(db)) {
+      db.enableLoadExtension(false);
+      enableNodeSqliteKyselyStatementCache(db);
+      if (preparedLease) {
+        // Worker TEMP policy precedes schema/session caches and any exposed connection.
+        db.exec("PRAGMA temp_store = FILE");
+      }
     }
     finishPhase("open");
     // Physical admission survives idle connection retirement for the process lifetime.

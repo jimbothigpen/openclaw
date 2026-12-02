@@ -10,7 +10,9 @@ export {
   BufferJSON,
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
+  initAuthCreds,
   makeCacheableSignalKeyStore,
   makeWASocket,
+  proto,
   useMultiFileAuthState,
 } from "baileys";

@@ -8,6 +8,7 @@ import {
 } from "../infra/client-credential-readiness.js";
 import { openClientCredentialCustody } from "../infra/client-credential-store.js";
 import { withEngineStoreAdmission } from "../infra/database-engine/admission-scope.js";
+import { isStatelessContainerMode } from "../infra/database-engine/anchorless.js";
 import { resolveDatabaseFamilyEngines } from "../infra/database-engine/registry.js";
 import type { DatabaseEngineId } from "../infra/database-engine/types.js";
 import {
@@ -228,6 +229,9 @@ export async function prepareStartupClientCredentials(
   } = {},
 ): Promise<void> {
   const env = cloneEnvWithPlatformSemantics(params.env ?? process.env);
+  if (isStatelessContainerMode(env) && !params.prepareRuntimePins) {
+    return;
+  }
   const preparation = await readCredentialPreparationState(env);
   if (preparation === "ready" && !params.prepareRuntimePins) {
     return;

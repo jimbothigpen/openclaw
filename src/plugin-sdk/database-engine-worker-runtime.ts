@@ -1,5 +1,9 @@
 /** Worker/admission-only physical store opening and transaction capabilities. */
 export { openEngineStore } from "../infra/database-engine/open.js";
+export {
+  createVirtualEngineAnchor,
+  isVirtualEngineAnchor,
+} from "../infra/database-engine/anchorless.js";
 export { withEngineStoreAdmission } from "../infra/database-engine/admission-scope.js";
 export {
   postgresIndexOrderingMigration,

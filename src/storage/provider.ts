@@ -2,6 +2,7 @@ import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { PluginRegistry } from "../plugins/registry-types.js";
 import { resolveStorageProvider } from "../plugins/storage-provider-registry.js";
 import { filesystemStorageProvider } from "./filesystem.js";
+import { s3StorageProvider } from "./s3.js";
 import type { StorageProvider } from "./types.js";
 
 export type StorageRegistry = Pick<PluginRegistry, "storageProviders">;
@@ -18,6 +19,9 @@ export async function acquireStorageProvider(params: {
 }> {
   if (params.providerId === "filesystem") {
     return { provider: filesystemStorageProvider, release: async () => {} };
+  }
+  if (params.providerId === "s3") {
+    return { provider: s3StorageProvider, release: async () => {} };
   }
   if (params.registry) {
     const provider = resolveStorageProvider(params.registry, params.providerId);

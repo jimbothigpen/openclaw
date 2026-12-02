@@ -32,6 +32,7 @@ import { hashSessionColdChunks, readSessionColdChunks } from "./session-cold-sto
 import {
   decodeSessionColdRecords,
   MAX_COLD_ARCHIVE_BYTES,
+  mirrorColdArchiveToEnvS3,
   resolveSessionColdArchivePath,
   readVerifiedSessionColdArchive,
   verifyPublishedSessionColdArchive,
@@ -124,6 +125,7 @@ async function prepareExternalization(
     });
     requireDirectorySync(syncDirectorySync(directory), "Cold archive directory");
     requireDirectorySync(syncDirectorySync(path.dirname(directory)), "Session artifact directory");
+    await mirrorColdArchiveToEnvS3(file.archive_name, bytes);
   }
   return { archive: expected, chunks, envelopeBytes };
 }

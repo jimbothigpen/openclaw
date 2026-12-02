@@ -26,6 +26,7 @@ import { FsSafeError, isPathInside, type OpenResult } from "../infra/fs-safe.js"
 import { writeSiblingTempFile } from "../infra/sibling-temp-file.js";
 import { captureChannelReadScope } from "../shared/channel-read-authority.js";
 import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.js";
+import { deleteFromEnvS3, getBufferFromEnvS3, putBufferToEnvS3 } from "../storage/env-s3.js";
 import { pruneGeneratedHtmlProvenance } from "./generated-html-provenance.js";
 import { getMediaDir } from "./store-path.js";
 import { deleteInboundImageDerivatives } from "./store.image-derivatives.js";
@@ -556,6 +557,7 @@ export async function saveMediaBuffer(
       .write(relativePath, buffer, { tempPrefix: `.${id}` })
       .catch(rethrowMediaWriteError);
   }
+  await putBufferToEnvS3(`media/${relativePath}`, buffer);
   return { id, path: path.join(dir, id), size: buffer.byteLength, contentType: mime };
 }
 
@@ -735,6 +737,18 @@ export async function readMediaBuffer(
     .open(relativePath)
     .catch(() => null);
   if (!opened?.stat.isFile()) {
+    const s3Buffer = await getBufferFromEnvS3(`media/${relativePath}`, {
+      maxBytes,
+      failOpen: false,
+    }).catch(() => undefined);
+    if (s3Buffer) {
+      return {
+        id,
+        path: path.join(getMediaDir(), relativePath),
+        buffer: s3Buffer,
+        size: s3Buffer.byteLength,
+      };
+    }
     throw new Error(`readMediaBuffer: media ID does not resolve to a file: ${JSON.stringify(id)}`);
   }
   if (opened.stat.size > maxBytes) {
@@ -758,6 +772,7 @@ export async function deleteMediaBuffer(id: string, subdir = "inbound"): Promise
     rootDir: getMediaDir(),
     relativePath,
   });
+  await deleteFromEnvS3(`media/${relativePath}`);
   if (subdir === "inbound") {
     await deleteInboundImageDerivatives(id);
   }

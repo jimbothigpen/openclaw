@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { PostgresSqlConnection } from "../sql-connection.js";
 import {
+  bindSqliteDatabaseAdmission,
   getSqliteDatabaseAdmission,
   invalidateLocalSqliteSchemaAdmissions,
   publishSqliteDatabaseAdmission,
@@ -12,6 +13,12 @@ import { stageSqliteTransactionState } from "../sqlite-post-commit.js";
 import { runSqliteImmediateTransactionSync } from "../sqlite-transaction.js";
 import { beginUpdatePostgresMigration } from "../update-doctor-migration-context.js";
 import { databaseEngineAdapters } from "./adapters.js";
+import {
+  getVirtualAnchorIdentity,
+  isVirtualEngineAnchor,
+  resolveAnchorlessCatalogIdentity,
+  setVirtualAnchorIdentity,
+} from "./anchorless.js";
 import type { AdmittedStore, EngineConnection, StoreSchema } from "./contract.js";
 import { observeConnection } from "./observation.js";
 import { admitPostgresPhysicalFacts } from "./physical-facts.js";
@@ -36,6 +43,12 @@ export function readEngineAnchor(
   projection: "schema" | "identity" = "identity",
   requireTable = false,
 ) {
+  const virtual = getVirtualAnchorIdentity(db);
+  if (virtual) {
+    return projection === "schema"
+      ? [{ schema: virtual.schema }]
+      : [{ store_id: virtual.storeId, engine: virtual.engine, schema: virtual.schema }];
+  }
   try {
     return projection === "schema"
       ? [db.prepare("SELECT schema FROM openclaw_engine_anchor LIMIT 1").get()]
@@ -68,6 +81,8 @@ function refusePostgresAnchor(db: DatabaseSync, schema: StoreSchema): void {
 /** Reuses the physical SQLite admission exchange across worker handles and idle reopen. */
 export function openEngineStore(ref: {
   anchor: DatabaseSync;
+  /** Logical key used by anchorless PostgreSQL catalog mode (defaults to schema.id). */
+  storeKey?: string;
   schema: StoreSchema;
   input?: DatabaseEngineInput;
   openSqlite: () => void;
@@ -111,9 +126,35 @@ export function openEngineStore(ref: {
     );
   }
   const readOnly = ref.input?.readOnly === true;
-  if (!readOnly) {
+  const anchorless = ref.input?.anchorless === true || isVirtualEngineAnchor(anchor);
+  if (anchorless) {
+    const location = anchor.location();
+    if (location) {
+      bindSqliteDatabaseAdmission(anchor, location);
+    }
+  } else if (!readOnly) {
     ref.prepareAnchor();
   }
+  const resolveAnchorless = () => {
+    const resolvedStoreKey = ref.storeKey ?? schema.id;
+    const resolved = resolveAnchorlessCatalogIdentity({
+      input: ref.input!,
+      storeKey: resolvedStoreKey,
+      schemaId: schema.id,
+      existingOnly: ref.existingOnly,
+      readOnly,
+    });
+    setVirtualAnchorIdentity(anchor, {
+      storeKey: resolvedStoreKey,
+      storeId: resolved.storeId,
+      engine: "postgres",
+      schema: resolved.namespace,
+    });
+    if (resolved.fresh) {
+      ref.onFreshAnchor?.(anchor);
+    }
+    return { storeId: resolved.storeId, namespace: resolved.namespace };
+  };
   const readOrCreateAnchor = () => {
     const inspection = ref.inspectSqlite();
     if (inspection.hasExistingData) {
@@ -161,9 +202,11 @@ export function openEngineStore(ref: {
   const identity =
     known?.engine === "postgres"
       ? known
-      : ref.existingOnly || readOnly
-        ? readOrCreateAnchor()
-        : runSqliteImmediateTransactionSync(anchor, readOrCreateAnchor);
+      : anchorless
+        ? resolveAnchorless()
+        : ref.existingOnly || readOnly
+          ? readOrCreateAnchor()
+          : runSqliteImmediateTransactionSync(anchor, readOrCreateAnchor);
   const store: AdmittedStore = { ...ref, input: ref.input, ...identity };
   const adapter = databaseEngineAdapters.postgres;
   const db = adapter.openConnection(store);

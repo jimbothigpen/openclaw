@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import {
+  createVirtualEngineAnchor,
   openEngineStore,
   withEngineStoreAdmission,
   type DatabaseEngineInput,
@@ -30,19 +31,28 @@ const schemaAdmission: SqliteDatabaseAdmissionKey<true> = {
 };
 
 export function createLogbookDatabase(dbPath: string, input?: DatabaseEngineInput) {
-  mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
-  const anchor = openNodeSqliteDatabase(dbPath);
+  const anchorless = input?.anchorless === true;
+  if (!anchorless) {
+    mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
+  }
+  const anchor = anchorless ? createVirtualEngineAnchor("logbook") : openNodeSqliteDatabase(dbPath);
   let selected: EngineConnection | undefined;
   let maintenance: ReturnType<typeof configureSqliteConnectionPragmas> | undefined;
   try {
     // WAL/SHM sidecars inherit the main DB file's permissions.
-    chmodSync(dbPath, 0o600);
+    if (!anchorless) {
+      chmodSync(dbPath, 0o600);
+    }
     selected = withEngineStoreAdmission(() =>
       openEngineStore({
         anchor,
+        storeKey: "logbook",
         input,
         schema: logbookEngineSchema,
         inspectSqlite: () => {
+          if (anchorless) {
+            return { hasEngineAnchor: false, hasExistingData: false };
+          }
           admitSqliteSchema(anchor);
           const facts = getAdmittedSqliteSchemaFacts(anchor);
           if (!facts) {

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import fs, { type BigIntStats } from "node:fs";
-import path from "node:path";
 import { setEnvironmentData, threadId } from "node:worker_threads";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { SqliteCleanCloseSealRefusal } from "./sqlite-clean-close-seal.js";
@@ -10,6 +9,10 @@ import {
 } from "./sqlite-database-admission-delta.js";
 import { SQLITE_DATABASE_ADMISSIONS_KEY } from "./sqlite-database-admission-key.js";
 import {
+  resolveAdmissionLocationKey,
+  retainVirtualAdmissionRecord,
+} from "./sqlite-database-admission-virtual.js";
+import {
   advanceSqliteDatabaseGeneration,
   readSqliteDatabaseGeneration,
   SqliteDatabaseGenerationSlot,
@@ -18,7 +21,6 @@ import {
 import {
   isSoleDatabaseFileDescriptor,
   readDatabaseIdentityBirthtime,
-  normalizeDatabasePath,
   type DatabaseFileIdentity,
 } from "./sqlite-worker-identity.js";
 
@@ -417,7 +419,7 @@ export class SqliteDatabaseAdmissionRegistry {
   }
 
   observeLocation(location: string, identity: string | undefined): void {
-    const pathname = normalizeDatabasePath(path.resolve(location));
+    const pathname = resolveAdmissionLocationKey(location);
     if (identity === undefined) {
       this.locations.delete(pathname);
     } else {
@@ -426,11 +428,11 @@ export class SqliteDatabaseAdmissionRegistry {
   }
 
   forLocation(location: string): Admission | undefined {
-    return this.forPathname(normalizeDatabasePath(path.resolve(location)));
+    return this.forPathname(resolveAdmissionLocationKey(location));
   }
 
   prepareLocation(location: string): () => Admission | undefined {
-    const pathname = normalizeDatabasePath(path.resolve(location));
+    const pathname = resolveAdmissionLocationKey(location);
     return () => this.forPathname(pathname);
   }
 
@@ -499,6 +501,10 @@ export class SqliteDatabaseAdmissionRegistry {
     this.observeLocation(location, record.identity);
     this.publish(record);
     return record;
+  }
+
+  retainVirtualLocation(location: string): Admission {
+    return retainVirtualAdmissionRecord(this, location, isSqliteDatabaseAdmissionRetired);
   }
 
   /** Only the joined lifecycle owner may release a retained descriptor. */
