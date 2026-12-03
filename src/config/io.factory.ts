@@ -160,10 +160,14 @@ export function createConfigIO(options: ConfigIoFactoryOptions = {}) {
       writeOptions.assertConfigPathForWrite?.();
       return withConfigWriteLock(
         context.configPath,
-        () =>
-          writeConfigFileFromContext(context, config, writeOptions, () =>
+        async () => {
+          const result = await writeConfigFileFromContext(context, config, writeOptions, () =>
             readInternal(writeOptions.observe),
-          ),
+          );
+          const { persistConfigToPostgresAndNotify } = await import("./postgres-config-sync.js");
+          await persistConfigToPostgresAndNotify(context.configPath, context.deps.env);
+          return result;
+        },
         context.deps.env,
         writeOptions.assertCurrent,
       );

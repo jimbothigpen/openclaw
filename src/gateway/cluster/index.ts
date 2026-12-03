@@ -1,3 +1,4 @@
+import { startClusterConfigSyncSubscriber } from "../../config/postgres-config-sync.js";
 import { getSharedRedisClient, type RedisClientLike } from "../../infra/redis/client.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { ClusterChannelCoordinator } from "./channel-leader.js";
@@ -74,6 +75,10 @@ export function createGatewayClusterRuntime(params: {
   approvals.start();
   runs.start();
   channels.start();
+  const stopConfigSync = startClusterConfigSyncSubscriber({
+    redis: params.redis,
+    replicaId,
+  });
 
   return {
     replicaId,
@@ -97,6 +102,7 @@ export function createGatewayClusterRuntime(params: {
     },
     getNodeRelay: () => nodeRelay,
     async stop() {
+      stopConfigSync();
       await Promise.allSettled([cron.stop(), channels.stop(), nodeRelay?.stop(), registry.stop()]);
       approvals.stop();
       runs.stop();

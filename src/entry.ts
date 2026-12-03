@@ -382,6 +382,8 @@ export async function runMainOrRootHelp(
         requestExitAfterOneShotOutput(defaultRuntime);
         return;
       }
+      const { bootstrapPostgresRuntimeConfig } = await import("./config/postgres-config-sync.js");
+      await bootstrapPostgresRuntimeConfig();
       const { runCli } = await gatewayEntryStartupTrace.measure(
         "run-main-import",
         () => import("./cli/run-main.js"),
