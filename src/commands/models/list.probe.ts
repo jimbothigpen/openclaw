@@ -21,7 +21,6 @@ import {
 } from "../../agents/auth-profiles.js";
 import { resolveAuthProfileOrderWithMetadata } from "../../agents/auth-profiles/order.js";
 import { getScopedAuthProfileEnv } from "../../agents/auth-profiles/store.js";
-import { CONNECTION_CHECK_PROMPT } from "../../agents/connection-check.js";
 import { describeFailoverError } from "../../agents/failover-error.js";
 import { FAILOVER_PROBE_STATUS as PROBE_STATUS_BY_FAILOVER_REASON } from "../../agents/failover/probe-status.js";
 import { isNonSecretApiKeyMarker } from "../../agents/model-auth-markers.js";
@@ -54,6 +53,7 @@ import { appendConfigPathSegment } from "../../shared/dot-path.js";
 import { monotonicNow } from "../../shared/monotonic-time.js";
 import { redactStatusSecrets as redactAuthProbeError } from "../status-all/format.js";
 import { createAuthProbeWork, disposeAuthProbeDirectory } from "./list.probe.cleanup.js";
+import { type ProbeTargetModel, runProbeModelExecution } from "./list.probe.decision.js";
 import {
   buildProbeCandidateMap,
   loadProbeModelCatalog,
@@ -96,7 +96,7 @@ type AuthProbeTarget = Pick<
   AuthProbeResult,
   "provider" | "profileId" | "label" | "source" | "mode"
 > & {
-  model?: { provider: string; model: string } | null;
+  model?: ProbeTargetModel | null;
   boundValue?: string;
   useRuntimeAuth?: boolean;
 };
@@ -705,38 +705,23 @@ export async function runAuthProbes(
                   throw new Error("Could not prepare isolated auth check profile");
                 }
               }
-              // Keep normal status reads from loading the inference runtime; only --probe needs it.
-              const { runIsolatedCompletion } = await import("../../agents/isolated-completion.js");
-              const completionResult = await work.run(() =>
-                runIsolatedCompletion({
-                  config: probeConfig,
-                  agentId,
-                  agentDir: isolatedAgentDir ?? agentDir,
-                  workspaceDir,
-                  provider: model.provider,
-                  model: model.model,
-                  authProfileId: isolatedProfileId ?? target.profileId,
-                  ...(isolatedAgentDir
-                    ? { preparedModelRuntimeMode: "isolated-read-only" as const }
-                    : {}),
-                  // Preserve the existing raw transport and persistent credential-refresh owner.
-                  agentHarnessRuntimeOverride: "openclaw",
-                  systemPrompt: "",
-                  prompt: CONNECTION_CHECK_PROMPT,
-                  timeoutMs,
-                  abortSignal: probeAbortSignal,
-                  thinkLevel: "off",
-                  ...(maxTokens !== undefined ? { streamParams: { maxTokens } } : {}),
-                  outputTextPolicy: "strict-visible",
-                  onRequestComplete: (durationMs) => {
-                    latencyMs = Math.round(durationMs);
-                  },
-                }),
-              );
-              if (!completionResult.text.trim()) {
-                return buildResult("format", "The provider returned no visible text.");
-              }
-              return buildResult("ok");
+              const outcome = await runProbeModelExecution({
+                probeConfig,
+                agentId,
+                agentDir,
+                isolatedAgentDir,
+                workspaceDir,
+                model,
+                authProfileId: isolatedProfileId ?? target.profileId,
+                timeoutMs,
+                abortSignal: probeAbortSignal,
+                maxTokens,
+                runWork: (fn) => work.run(fn),
+                onLatencyMs: (durationMs) => {
+                  latencyMs = durationMs;
+                },
+              });
+              return buildResult(outcome.status, outcome.error);
             } catch (err) {
               const described = describeFailoverError(err);
               return buildResult(

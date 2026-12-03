@@ -72,8 +72,8 @@ export type LiveModelRowProjection<T extends ModelDefinitionConfig = ModelDefini
   fallback: ModelProviderConfig,
 ) => readonly T[];
 
-// Bound untrusted catalogs above known provider sizes without allowing unbounded JSON reads.
-const LIVE_MODEL_CATALOG_BODY_MAX_BYTES = 4 * 1024 * 1024;
+// Bound untrusted catalogs above known provider sizes (including multi-provider proxies) without allowing unbounded JSON reads.
+const LIVE_MODEL_CATALOG_BODY_MAX_BYTES = 16 * 1024 * 1024;
 // Shared upstream feeds cover many providers and already exceed the ordinary
 // single-provider ceiling; bound this explicitly without weakening that limit.
 const UPSTREAM_PROVIDER_CATALOG_BODY_MAX_BYTES = 8 * 1024 * 1024;

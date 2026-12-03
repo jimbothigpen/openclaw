@@ -131,3 +131,20 @@ it("preserves native catalog rows, enriches V1, and unbinds only hosted facts", 
     decision: { ...decision, input: ["text"], limits: { maxQuestions: 12 } },
   });
 });
+
+it("declares runtimeAugment and enriches custom configured models as decision-only", async () => {
+  expect(manifest.modelCatalog.runtimeAugment).toBe(true);
+  const { rows } = catalog(runtime({ baseUrl: "https://systemone.fixture.invalid/v1" }), [
+    {
+      provider: "typesafe",
+      id: "decision-local",
+      name: "Decision Local",
+      baseUrl: "https://systemone.fixture.invalid/v1",
+      input: ["text"],
+    },
+  ]);
+  const result = await rows;
+  expect(result).toHaveLength(1);
+  expect(result?.[0]?.inference?.chat).toBe(false);
+  expect(result?.[0]?.inference?.decision?.protocol).toBe("typesafe-systemone");
+});

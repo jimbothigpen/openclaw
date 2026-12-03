@@ -61,12 +61,22 @@ function probePriority(provider: string, modelId: string): number {
 export function selectProbeModel(params: {
   provider: string;
   candidates: ReadonlyMap<string, string>;
-  catalog: Array<Pick<ModelCatalogEntry, "provider" | "id" | "status">>;
-}): { provider: string; model: string } | null {
+  catalog: Array<Pick<ModelCatalogEntry, "provider" | "id" | "status" | "inference">>;
+}): { provider: string; model: string; decisionOnly?: boolean } | null {
   const { provider, candidates, catalog } = params;
+  const isDecisionOnly = (modelId: string): boolean => {
+    const entry = catalog.find(
+      (item) => normalizeProviderId(item.provider) === provider && item.id === modelId,
+    );
+    return entry?.inference?.chat === false && Boolean(entry?.inference?.decision);
+  };
   const direct = candidates.get(provider);
   if (direct) {
-    return { provider, model: direct };
+    return {
+      provider,
+      model: direct,
+      ...(isDecisionOnly(direct) ? { decisionOnly: true } : {}),
+    };
   }
   const fromCatalog = catalog
     .filter(
@@ -76,5 +86,13 @@ export function selectProbeModel(params: {
         entry.status !== "disabled",
     )
     .toSorted((a, b) => probePriority(provider, a.id) - probePriority(provider, b.id))[0];
-  return fromCatalog ? { provider, model: fromCatalog.id } : null;
+  return fromCatalog
+    ? {
+        provider,
+        model: fromCatalog.id,
+        ...(fromCatalog.inference?.chat === false && fromCatalog.inference?.decision
+          ? { decisionOnly: true }
+          : {}),
+      }
+    : null;
 }

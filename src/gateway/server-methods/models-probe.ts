@@ -7,6 +7,7 @@ import {
 } from "../../../packages/gateway-protocol/src/index.js";
 import { resolveNativeModelPrimary } from "../../agents/agent-scope-config.js";
 import { resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { resolveDecisionModelSetting } from "../../agents/decision-model-setting.js";
 import { DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { modelKey } from "../../agents/model-ref-shared.js";
 import {
@@ -107,10 +108,12 @@ function modelCandidatesFromConfig(cfg: OpenClawConfig, agentId: string): string
     ? resolveConfiguredModelRef(selection)
     : undefined;
   const utility = readUtilityModelSetting(cfg, agentId);
+  const decision = resolveDecisionModelSetting(cfg, agentId);
   const candidates = [
     ...resolveConfiguredModelFallbacks(selection),
     ...(utility.kind === "explicit" ? [utility.modelRef] : []),
     ...(utility.kind !== "disabled" ? utility.fallbacks : []),
+    ...(decision ? [modelKey(decision.provider, decision.model)] : []),
   ].flatMap((raw) => {
     const resolved = resolveModelRefFromString({ ...selection, raw, aliasIndex });
     return resolved ? [modelKey(resolved.ref.provider, resolved.ref.model)] : [];

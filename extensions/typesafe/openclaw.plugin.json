@@ -103,6 +103,7 @@
     "typesafe"
   ],
   "modelCatalog": {
+    "runtimeAugment": true,
     "providers": {
       "typesafe": {
         "models": [

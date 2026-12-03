@@ -19,6 +19,7 @@ import { appendConfigPathSegment } from "../shared/dot-path.js";
 import { isRecord } from "../utils.js";
 import { ensureAuthProfileStoreAsync } from "./auth-profiles/store-runtime.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
+import { resolveCustomOpenAICompatibleProviders } from "./model-catalog-custom-discovery.js";
 import {
   buildSourceModelFields,
   findUnwritableProviderReason,
@@ -275,8 +276,24 @@ async function resolveProvidersForModelsJson(params: {
     onProviderCatalogOutcome: context.onProviderCatalogOutcome,
     discoveredProviderPluginIds: params.discoveredProviderPluginIds,
   });
+  const customDiscoveredProviders = await resolveCustomOpenAICompatibleProviders({
+    explicitProviders,
+    implicitProviders: implicitProviders ?? {},
+    discoveredProviderPluginIds: params.discoveredProviderPluginIds,
+    discoveryAuthConfig: context.discoveryAuthConfig,
+    discoveryAuthEnv: context.discoveryAuthEnv,
+    sourceConfigForSecrets: context.sourceConfigForSecrets,
+    ...(params.authStore ? { authStore: params.authStore } : {}),
+    env,
+    ...(context.workspaceDir ? { workspaceDir: context.workspaceDir } : {}),
+    pluginMetadataSnapshot: context.pluginMetadataSnapshot,
+    providerDiscoveryProviderIds: context.providerDiscoveryProviderIds,
+    providerDiscoveryTimeoutMs: context.providerDiscoveryTimeoutMs,
+    providerDiscoveryEntriesOnly: context.providerDiscoveryEntriesOnly === true,
+    onProviderCatalogOutcome: context.onProviderCatalogOutcome,
+  });
   return mergeProviders({
-    implicit: implicitProviders,
+    implicit: { ...implicitProviders, ...customDiscoveredProviders },
     explicit: explicitProviders,
     sourceModelFields,
   });
