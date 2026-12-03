@@ -469,19 +469,24 @@ export async function buildPreparedModelCatalogSnapshot(
       // Explicitly configured rows are user-authorized even when live
       // discovery omits them; compare emitted identities to preserve their routes.
       const keyOf = createModelCatalogIdentityKeyResolver();
+      const configuredModelKeys = new Set(configuredModels.map(keyOf));
       const accountVisibleModelKeys = new Set([...models, ...configuredModels].map(keyOf));
       const normalizedSupplemental: ModelCatalogEntry[] = [];
       for (const entry of supplemental) {
         const provider = normalizeProvider(entry.provider);
+        const id = normalizeModelId(provider, entry.id);
+        const isExplicitlyConfigured = configuredModelKeys.has(keyOf({ provider, id }));
         const owners = manifestMetadataSnapshot.owners;
         const pluginIds =
           owners.modelCatalogProviders.get(provider) ?? owners.providers.get(provider);
         const pluginId = pluginIds?.length === 1 ? pluginIds[0] : undefined;
         const plugin = pluginId ? manifestMetadataSnapshot.byPluginId.get(pluginId) : undefined;
-        if (!isProviderCatalogSourceAllowed({ provider, config: cfg, plugin })) {
+        if (
+          !isExplicitlyConfigured &&
+          !isProviderCatalogSourceAllowed({ provider, config: cfg, plugin })
+        ) {
           continue;
         }
-        const id = normalizeModelId(provider, entry.id);
         // Account-discovered providers own the visible model set. Synthetic
         // metadata can enrich an available or explicitly configured model,
         // but must never advertise a model the account did not discover.
